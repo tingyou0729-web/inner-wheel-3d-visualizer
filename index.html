@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>內輪差 3D 視覺模擬器 | 防範大型車轉彎死角</title>
+    <meta name="description" content="專業的 3D 內輪差模擬工具，包含台灣 3.5T 以上各式重型車輛軌跡預測，幫助老師、駕駛與行人直觀了解轉彎危險區域。">
+    <!-- Open Graph / Social Sharing -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="內輪差 3D 視覺模擬器 - 台灣大型車專用">
+    <meta property="og:description" content="直觀呈現 35t 聯結車、大客車、預拌車等重型車輛轉彎時的內輪差危險區域。">
+    <meta property="og:image" content="https://raw.githubusercontent.com/mr-ai-assistant/inner-wheel-3d/main/preview.png">
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #111; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; }
+        #ui-overlay {
+            position: absolute; top: 20px; left: 20px;
+            background: rgba(20, 20, 20, 0.85); padding: 25px;
+            border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #fff; width: 320px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            pointer-events: none; /* Let clicks pass through */
+        }
+        h1 { margin: 0 0 10px 0; font-size: 22px; color: #ffeb3b; text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+        p { margin: 0 0 15px 0; font-size: 14px; color: #bbb; line-height: 1.5; }
+        .legend { margin-top: 15px; font-size: 13px; }
+        .legend-item { display: flex; align-items: center; margin-bottom: 8px; }
+        .color-box { width: 16px; height: 16px; margin-right: 10px; border-radius: 4px; }
+        .c-danger { background: rgba(255, 0, 0, 0.6); border: 1px solid #ff0000; }
+        .c-tractor { background: #3498db; }
+        .c-trailer { background: #e67e22; }
+        #gui-container { 
+            position: absolute; top: 20px; right: 20px; 
+            max-height: 90vh; overflow-y: auto; 
+            scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.3) transparent;
+        }
+        #gui-container::-webkit-scrollbar { width: 6px; }
+        #gui-container::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 10px; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dat-gui/0.7.9/dat.gui.min.js"></script>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="ui-overlay">
+        <h1>內輪差危險區域 3D 模型</h1>
+        <p>直觀展示大客車或聯結車轉彎時，前輪與後輪軌跡產生的「內輪差」危險區域（紅黃色掃瞄區）。</p>
+        <p>滑鼠左鍵可旋轉視角，滾輪縮放。</p>
+        <div class="legend">
+            <div class="legend-item"><div class="color-box c-danger"></div>內輪差危險區域 (Swept area)</div>
+            <div class="legend-item"><div class="color-box c-tractor"></div>車頭/剛性車體 (藍色)</div>
+            <div class="legend-item"><div class="color-box c-trailer"></div>拖車車體 (橘色)</div>
+            <div class="legend-item"><div style="width: 16px; height: 3px; background: #00ff00; margin-right: 10px;"></div>車頭前端與預期轉向軌跡</div>
+        </div>
+    </div>
+    <div id="gui-container"></div>
+
+    <script>
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x111111, 0.015);
+
+        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(-20, 25, 30);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.setClearColor(0x111111);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 0, -5);
+        controls.update();
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(-20, 50, 20);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        scene.add(dirLight);
+
+        const gridHelper = new THREE.GridHelper(150, 150, 0x444444, 0x222222);
+        const grid = new THREE.GridHelper(150, 150, 0x555555, 0x333333);
+        scene.add(grid);
+
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.8 });
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(150, 150), groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        const params = {
+            steerAngle: 0,
+            velocity: 5.0,
+            predictionTime: 3.0,
+            simTime: 0.0,
+            L: 5.0,
+            L2: 8.0,
+            W: 2.5,
+            opacity: 0.6,
+            projectionMode: 'inner', 
+            animate: false,
+            showPredictions: true,
+            vehicleType: 'semi_35t',
+            vehicleState: { x: 0, z: 0, theta1: 0, theta2: 0 },
+            // Scenarios
+            LeftTurn: function() { this.steerAngle = 35; this.animate = true; onParamsChange(); },
+            RightTurn: function() { this.steerAngle = -35; this.animate = true; onParamsChange(); },
+            Reset: function() { this.steerAngle = 0; this.animate = false; this.vehicleState = { x:0, z:0, theta1:0, theta2:0 }; onParamsChange(); },
+            updateVehicleType: function() {
+                const types = {
+                    'light_3.5t': { L: 3.4, L2: 0, W: 1.9 },
+                    'rigid_17t': { L: 6.0, L2: 0, W: 2.5 },
+                    'bus_12m': { L: 6.0, L2: 0, W: 2.5 },
+                    'semi_35t': { L: 3.5, L2: 8.5, W: 2.5 },
+                    'dump_35t': { L: 3.5, L2: 7.5, W: 2.5 },
+                    'mixer_24t': { L: 5.2, L2: 0, W: 2.5 },
+                    'garbage_15t': { L: 4.8, L2: 0, W: 2.5 }
+                };
+                const config = types[this.vehicleType];
+                if (config) {
+                    this.L = config.L; this.L2 = config.L2; this.W = config.W;
+                    this.Reset();
+                }
+            }
+        };
+
+        function syncParamsFromURL() {
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.has('steer')) params.steerAngle = parseFloat(urlParams.get('steer'));
+            if (urlParams.has('vel')) params.velocity = parseFloat(urlParams.get('vel'));
+            if (urlParams.has('time')) params.predictionTime = parseFloat(urlParams.get('time'));
+            if (urlParams.has('sim')) params.simTime = parseFloat(urlParams.get('sim'));
+            if (urlParams.has('L')) params.L = parseFloat(urlParams.get('L'));
+            if (urlParams.has('L2')) params.L2 = parseFloat(urlParams.get('L2'));
+            if (urlParams.has('W')) params.W = parseFloat(urlParams.get('W'));
+            if (urlParams.has('op')) params.opacity = parseFloat(urlParams.get('op'));
+            if (urlParams.has('pm')) params.projectionMode = urlParams.get('pm');
+            if (urlParams.has('pred')) params.showPredictions = urlParams.get('pred') === 'true';
+        }
+        syncParamsFromURL();
+
+        function updateURL() {
+            const url = new URL(window.location);
+            url.searchParams.set('steer', params.steerAngle.toFixed(1));
+            url.searchParams.set('vel', params.velocity.toFixed(1));
+            url.searchParams.set('time', params.predictionTime.toFixed(1));
+            url.searchParams.set('sim', params.simTime.toFixed(1));
+            url.searchParams.set('L', params.L.toFixed(1));
+            url.searchParams.set('L2', params.L2.toFixed(1));
+            url.searchParams.set('W', params.W.toFixed(1));
+            url.searchParams.set('op', params.opacity.toFixed(2));
+            url.searchParams.set('pm', params.projectionMode);
+            url.searchParams.set('pred', params.showPredictions);
+            window.history.pushState({}, '', url);
+        }
+
+        const tractorMat = new THREE.MeshStandardMaterial({ color: 0x3498db, transparent: true, opacity: 0.9 });
+        const trailerMat = new THREE.MeshStandardMaterial({ color: 0xe67e22, transparent: true, opacity: 0.9 });
+        
+        const dangerMat = new THREE.ShaderMaterial({
+            uniforms: {
+                color: { value: new THREE.Color(0xff4400) },
+                globalOpacity: { value: params.opacity }
+            },
+            vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                varying vec2 vUv;
+                uniform vec3 color;
+                uniform float globalOpacity;
+                void main() {
+                    float alpha = (1.0 - vUv.y) * globalOpacity;
+                    gl_FragColor = vec4(color, alpha);
+                }
+            `,
+            transparent: true,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+
+        const simGroup = new THREE.Group();
+        scene.add(simGroup);
+
+        function integrate(state, delta, V, dt) {
+            const L = params.L, L2 = params.L2;
+            const dTheta1 = (V / L) * Math.tan(delta) * dt;
+            const nextTheta1 = state.theta1 + dTheta1;
+            const dX = -V * Math.sin(nextTheta1) * dt;
+            const dZ = -V * Math.cos(nextTheta1) * dt;
+            
+            let nextTheta2 = state.theta2;
+            if (L2 > 0) {
+                const dTheta2 = (V / L2) * Math.sin(nextTheta1 - state.theta2) * dt;
+                nextTheta2 += dTheta2;
+            }
+            return { x: state.x + dX, z: state.z + dZ, theta1: nextTheta1, theta2: nextTheta2 };
+        }
+
+        function updateSimulation() {
+            while(simGroup.children.length > 0) { simGroup.remove(simGroup.children[0]); }
+            
+            const L = params.L, L2 = params.L2, W = params.W;
+            const delta = params.steerAngle * Math.PI / 180;
+            const dt = 0.05, predictT = Math.min(params.predictionTime, 4.0);
+            const steps = Math.max(1, Math.floor(predictT / dt));
+            const isTurning = Math.abs(params.steerAngle) > 0.01 || Math.abs(params.vehicleState.theta1 - params.vehicleState.theta2) > 0.01;
+
+            let state = { ...params.vehicleState };
+            const history = [ {...state} ];
+            
+            const pathData = {
+                leftOuter: [], leftInner: [],
+                rightOuter: [], rightInner: [],
+                center: [],
+                tfr:[], tfl:[], trr:[], trl:[]
+            };
+
+            const toW = (lx, lz, s, th) => {
+                const c = Math.cos(th), sr = Math.sin(th);
+                return new THREE.Vector3(s.x + lx * c + lz * sr, 0.05, s.z - lx * sr + lz * c);
+            };
+
+            for (let i = 0; i <= steps; i++) {
+                const turnLeft = delta < 0; 
+                const isInnerLeft = turnLeft;
+
+                let pLO = toW(-W/2, -L - 0.8, state, state.theta1);
+                let pLI = toW(-W/2, L2, state, state.theta2);
+                let pRO = toW(W/2, -L - 0.8, state, state.theta1);
+                let pRI = toW(W/2, L2, state, state.theta2);
+
+                pathData.leftOuter.push(pLO); pathData.leftInner.push(pLI);
+                pathData.rightOuter.push(pRO); pathData.rightInner.push(pRI);
+                pathData.center.push(toW(0, -L, state, state.theta1));
+                
+                pathData.tfr.push(toW(W/2, -L, state, state.theta1));
+                pathData.tfl.push(toW(-W/2, -L, state, state.theta1));
+                pathData.trr.push(toW(W/2, L2, state, state.theta2));
+                pathData.trl.push(toW(-W/2, L2, state, state.theta2));
+
+                if (i < steps) {
+                    state = integrate(state, delta, params.velocity, dt);
+                    history.push({...state});
+                }
+            }
+
+            // 渲染危險區域
+            const renderSweptArea = (outer, inner) => {
+                const geo = new THREE.BufferGeometry(), verts = [], uvs = [];
+                for (let i = 0; i < steps; i++) {
+                    const o1 = outer[i], i1 = inner[i], o2 = outer[i+1], i2 = inner[i+1];
+                    verts.push(o1.x, o1.y, o1.z, i1.x, i1.y, i1.z, o2.x, o2.y, o2.z);
+                    uvs.push(0, i/steps, 1, i/steps, 0, (i+1)/steps);
+                    verts.push(i1.x, i1.y, i1.z, i2.x, i2.y, i2.z, o2.x, o2.y, o2.z);
+                    uvs.push(1, i/steps, 1, (i+1)/steps, 0, (i+1)/steps);
+                }
+                geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+                geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+                simGroup.add(new THREE.Mesh(geo, dangerMat));
+            };
+
+            if (isTurning) {
+                dangerMat.uniforms.globalOpacity.value = params.opacity;
+                const mode = params.projectionMode;
+                const turnLeft = delta > 0; 
+                const isInnerLeft = turnLeft;
+
+                if (mode === 'both' || (mode === 'left') || (mode === 'inner' && isInnerLeft)) {
+                    // 車頭左前 (Outer) 到 拖車左後 (Inner)
+                    renderSweptArea(pathData.leftOuter, pathData.leftInner);
+                }
+                if (mode === 'both' || (mode === 'right') || (mode === 'inner' && !isInnerLeft)) {
+                    // 車頭右前 (Outer) 到 拖車右後 (Inner)
+                    renderSweptArea(pathData.rightOuter, pathData.rightInner);
+                }
+
+                if (params.showPredictions) {
+                    // 車頭預測線 (青色) - 改為車頭最前端中心
+                    const cMat = new THREE.LineBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.8, linewidth: 2 });
+                    const bumperPoints = history.map(s => toW(0, -L - 0.5, s, s.theta1));
+                    simGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(bumperPoints), cMat));
+
+                    // 輪向跡 (綠色虛線)
+                    const lMat = new THREE.LineDashedMaterial({ color: 0x00ff00, dashSize: 0.4, gapSize: 0.2, transparent: true, opacity: 0.5 });
+                    ['tfr', 'tfl', 'trr', 'trl'].forEach(key => {
+                        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pathData[key]), lMat);
+                        l.computeLineDistances();
+                        simGroup.add(l);
+                    });
+                }
+            }
+            
+            // 繪製車體（基於當前狀態）
+            const cur = params.vehicleState;
+            const carG = new THREE.Group();
+            carG.position.set(cur.x, 0, cur.z);
+            carG.rotation.y = cur.theta1;
+            simGroup.add(carG);
+
+            const tractor = new THREE.Mesh(new THREE.BoxGeometry(W, 2.0, L + 1), tractorMat);
+            tractor.position.set(0, 1.0, -L/2); tractor.castShadow = true; carG.add(tractor);
+
+            // 加入預拌車攪拌筒
+            if (params.vehicleType === 'mixer_24t') {
+                const drumGeo = new THREE.CylinderGeometry(1.2, 1.0, L * 0.7, 16);
+                drumGeo.rotateX(Math.PI / 2);
+                const drum = new THREE.Mesh(drumGeo, new THREE.MeshStandardMaterial({color: 0xcccccc}));
+                drum.position.set(0, 2.2, -L/2 + 0.5);
+                carG.add(drum);
+            }
+            // 加入垃圾壓縮車後斗
+            if (params.vehicleType === 'garbage_15t') {
+                const bin = new THREE.Mesh(new THREE.BoxGeometry(W, 2.8, L * 0.7), new THREE.MeshStandardMaterial({color: 0xffff00}));
+                bin.position.set(0, 1.4, -L/2 + 0.5);
+                carG.add(bin);
+            }
+
+            if (L2 > 0) {
+                const pivot = new THREE.Group();
+                let tHeight = 2;
+                if (params.vehicleType === 'dump_35t') tHeight = 3.2; // 砂石車高車斗
+                const trailer = new THREE.Mesh(new THREE.BoxGeometry(W, tHeight, L2 + 1), trailerMat);
+                trailer.position.set(0, tHeight/2, L2/2); trailer.castShadow = true;
+                pivot.add(trailer);
+                pivot.rotation.y = -(cur.theta1 - cur.theta2);
+                carG.add(pivot);
+                const wGeo = new THREE.CylinderGeometry(0.5,0.5,0.4,16); wGeo.rotateZ(Math.PI/2);
+                const wMat = new THREE.MeshStandardMaterial({color:0x333333});
+                [[-W/2,0.5,L2,0], [W/2,0.5,L2,0]].forEach(p => {
+                    const m = new THREE.Mesh(wGeo, wMat); m.position.set(p[0],p[1],p[2]); pivot.add(m);
+                });
+            }
+            const wGeo = new THREE.CylinderGeometry(0.5,0.5,0.4,16); wGeo.rotateZ(Math.PI/2);
+            const wMat = new THREE.MeshStandardMaterial({color:0x333333});
+            [[-W/2,0.5,-L,-delta], [W/2,0.5,-L,-delta], [-W/2,0.5,0,0], [W/2,0.5,0,0]].forEach(p => {
+                const m = new THREE.Mesh(wGeo, wMat); m.position.set(p[0],p[1],p[2]); m.rotation.y=p[3]; carG.add(m);
+            });
+
+            const bA = Math.abs(cur.theta1 - cur.theta2);
+            if (bA > 85 * Math.PI / 180) {
+                if (!document.getElementById('jack-warn')) {
+                    const d = document.createElement('div'); d.id = 'jack-warn';
+                    d.style = "position:absolute;bottom:40px;width:100%;text-align:center;color:#f30;font-size:24px;font-weight:bold;";
+                    d.innerHTML = '⚠️ 警告：折疊角度過大 (Jackknifing Risk) ⚠️';
+                    document.body.appendChild(d);
+                }
+            } else { let e = document.getElementById('jack-warn'); if(e) e.remove(); }
+        }
+
+        let urlTimeout;
+        function onParamsChange() {
+            updateSimulation();
+            clearTimeout(urlTimeout);
+            urlTimeout = setTimeout(updateURL, 500); // 延遲 0.5s 更新 URL，避免頻繁導航造成瀏覽器卡頓
+        }
+
+        const gui = new dat.GUI({ autoPlace: false });
+        document.getElementById('gui-container').appendChild(gui.domElement);
+        
+        const f0 = gui.addFolder('台灣車型預設 (3.5T+)');
+        f0.add(params, 'vehicleType', { 
+            '一般貨類：3.5t 小貨車': 'light_3.5t', 
+            '一般貨類：17t 大貨車': 'rigid_17t', 
+            '公共運輸：12.2m 國道客運': 'bus_12m', 
+            '長途物流：35t 貨櫃聯結車': 'semi_35t',
+            '營建工程：35t 砂石聯結車': 'dump_35t',
+            '營建工程：24t 混凝土預拌車': 'mixer_24t',
+            '環保清潔：15t 壓縮式垃圾車': 'garbage_15t'
+        }).name('選擇車型').onChange(() => params.updateVehicleType());
+        f0.open();
+
+        const f1 = gui.addFolder('車輛參數');
+        f1.add(params, 'steerAngle', -50, 50).name('前輪轉向角 δ').listen().onChange(onParamsChange);
+        f1.add(params, 'velocity', 0, 20).name('行駛車速 V (m/s)').listen().onChange(onParamsChange);
+        f1.add(params, 'L', 2, 10).name('剛性車軸距 L').listen().onChange(onParamsChange);
+        f1.add(params, 'L2', 0, 15).name('拖車長度 L2').listen().onChange(onParamsChange);
+        f1.add(params, 'W', 1.5, 4.0).name('車寬 W').listen().onChange(onParamsChange);
+        f1.open();
+
+        const f2 = gui.addFolder('投影與預測');
+        f2.add(params, 'predictionTime', 1, 10).name('預測時長 T (s)').onChange(onParamsChange);
+        f2.add(params, 'simTime', 0, 4).name('模擬時間進度 (s)').step(0.05).listen().onChange(onParamsChange);
+        f2.add(params, 'opacity', 0, 1).name('區域透明度').onChange(onParamsChange);
+        f2.add(params, 'projectionMode', { '內側 (Inner)': 'inner', '雙側 (Both)': 'both', '左側 (Left)': 'left', '右側 (Right)': 'right' }).name('投影模式').onChange(onParamsChange);
+        f2.add(params, 'showPredictions').name('顯示預測線').onChange(onParamsChange);
+        f2.open();
+
+        const f3 = gui.addFolder('自動演示與場景');
+        f3.add(params, 'animate').name('啟動自動播放').listen();
+        f3.add(params, 'LeftTurn').name('左轉演示 (90°)');
+        f3.add(params, 'RightTurn').name('右轉演示 (90°)');
+        f3.add(params, 'Reset').name('重置 / 直線');
+        f3.open();
+        
+        updateSimulation();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }, false);
+
+        let lastTime = performance.now();
+        function animate() { 
+            requestAnimationFrame(animate); 
+            
+            const now = performance.now();
+            const dt = Math.min((now - lastTime) / 1000, 0.1); // 限制單幀步長防止跳躍
+            lastTime = now;
+
+            if (params.animate && params.velocity > 0) {
+                const delta = params.steerAngle * Math.PI / 180;
+                params.vehicleState = integrate(params.vehicleState, delta, params.velocity, dt);
+                
+                // 邊界檢查 (電子圍籬 ±60m)
+                if (Math.abs(params.vehicleState.x) > 60 || Math.abs(params.vehicleState.z) > 60) {
+                    params.Reset();
+                }
+                
+                updateSimulation();
+            }
+
+            controls.update(); 
+            renderer.render(scene, camera); 
+        }
+        animate();
+    </script>
+</body>
+</h
