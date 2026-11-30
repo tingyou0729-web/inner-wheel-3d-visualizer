@@ -1,0 +1,59 @@
+# 永續報告書文字擷取工具：設定檔範例
+# 複製成 config.toml 後修改（install.bat 會自動複製）。沒寫到的項目使用程式內建預設值。
+
+[scan]
+min_chars = 20               # 文字層少於這個字數，視為「幾乎沒有文字」
+max_bad_ratio = 0.05         # 亂碼字元（私用區、□、控制字元）比例超過 → 改走 OCR
+max_weird_ratio = 0.20       # 異常文字系統（ÄÆÇ、西里爾字母…）比例超過 → 改走 OCR
+image_page_coverage = 0.60   # 圖片覆蓋超過 60% 且文字少於 image_page_max_chars → 當作圖片頁 OCR
+image_page_max_chars = 200
+redo_existing_ocr_layer = true   # 掃描檔自帶的隱形 OCR 文字層 → 重新 OCR
+
+[ocr]
+dpi = 300                    # 渲染解析度，小字多可提高到 400（較慢）
+max_side_len = 3000
+model_type = "small"         # PP-OCRv6：tiny（快）/ small / medium（較準，需下載）
+workers = 1                  # 平行行程數；4 核心以上可設 2
+# 「可疑頁」條件（符合任一條就送 Claude）。用 pilot 結果調整。
+suspicious_mean_conf = 0.90
+suspicious_low_conf_share = 0.15
+suspicious_simplified_ratio = 0.02
+suspicious_small_text_px = 18
+
+[claude]
+model = "claude-sonnet-5-5"
+monthly_budget_usd = 100.0   # 每個預算週期最多花多少（Max 方案每月含 US$100 API 額度）
+budget_period_start_day = 1  # 改成你的 Max 帳單日，讓預算週期對齊額度發放日
+split_spreads = true         # 跨頁（左右兩頁）切成兩半分別辨識，小字較清楚
+max_requests_per_batch = 2000
+pilot_models = ["claude-sonnet-5-5", "claude-haiku-5-5"]
+use_server_fallbacks_sync = true   # 同步呼叫遇到拒答時由伺服器改用其他模型（會在結果標記）
+review_min_similarity = 0.60       # 與本機 OCR 的字元重疊率低於此值 → 標記人工檢查
+
+# 每百萬 tokens 價格（美元，一般價）。價格可能調整，請以官方價格頁為準。
+[prices]
+batch_discount = 0.5
+"claude-sonnet-5-5" = { input = 2.0, output = 10.0 }
+"claude-haiku-5-5" = { input = 0.10, output = 0.50 }
+"claude-opus-5-5" = { input = 4.0, output = 20.0 }
+
+[build]
+# clean.txt 要排除的頁面類型與區塊類型
+clean_exclude_sections = ["toc", "gri_index", "sasb_index", "tcfd_index", "assurance"]
+clean_exclude_block_types = ["header_footer", "page_number", "table", "figure_text"]
+opencc_convert = false       # true：用 OpenCC 把簡體字轉繁體（需另裝 opencc-python-reimplemented；可能誤轉）
+write_parquet = false        # true：另外輸出 .parquet（pandas / R arrow 讀取較快）
+
+[metadata]
+# 檔名解析樣式（依序嘗試）。若你的檔名有固定格式，把它放在最前面。
+filename_patterns = [
+  '(?P<code>\d{4})[_\-\s]+(?P<year>20\d{2})',
+  '(?P<year>20\d{2})[_\-\s]+(?P<code>\d{4})',
+  '(?P<code>\d{4})[_\-\s]+(?P<roc_year>1\d{2})',
+]
+
+[segment]
+model_cpu = "albert-base"    # 沒有 GPU 時使用（bert-base 最準但最慢；albert-tiny 最快）
+model_gpu = "bert-base"
+batch_size = 64
+pos = false                  # true：同時輸出詞性

@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "esg-text-extractor"
+version = "0.1.0"
+description = "台灣永續報告書文字擷取工具：PDF 文字層 + 本機 OCR + Claude 處理難頁 + CKIP 斷詞，輸出文字探勘語料"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "pymupdf>=1.24",
+    "rapidocr>=3.0",
+    "onnxruntime>=1.17",
+    "numpy>=1.26",
+    "pillow>=10.0",
+    "anthropic>=1.0",
+    "streamlit>=1.35",
+    "pandas>=2.0",
+    "rapidfuzz>=3.0",
+    "tqdm>=4.66",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+ckip = ["ckip-transformers>=0.3.4", "torch>=2.0"]
+opencc = ["opencc-python-reimplemented>=0.1.7"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+esg-extract = "esg_extract.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["esg_extract*"]
+
+[tool.setuptools.package-data]
+esg_extract = ["data/*", "prompts/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
