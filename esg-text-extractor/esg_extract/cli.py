@@ -1,13 +1,13 @@
 """命令列介面。
 
-    python -m esg_extract scan <PDF資料夾>        # 免費：抽文字層、判斷哪些頁要 OCR、估算費用
-    python -m esg_extract ocr-local                # 免費：本機 RapidOCR
-    python -m esg_extract pilot --n 30             # 約 US$1：抽樣比較 Claude 模型與 RapidOCR
-    python -m esg_extract claude-submit            # 送出可疑頁（Batch 半價，受每月預算限制）
-    python -m esg_extract claude-collect           # 收回結果
+    python -m esg_extract scan <PDF資料夾>        # 抽文字層、判斷哪些頁要 OCR
+    python -m esg_extract ocr-local                # 本機 RapidOCR
+    python -m esg_extract claude-login             # 用你的 Claude Pro 帳號登入（只需一次）
+    python -m esg_extract pilot --n 10             # 抽樣比較 Claude 模型與 RapidOCR（用訂閱用量）
+    python -m esg_extract claude-run [--wait]      # 可疑頁送 Claude（用訂閱用量，撞上限可自動等待）
     python -m esg_extract build                    # 組裝語料
     python -m esg_extract segment                  # CKIP 斷詞
-    python -m esg_extract run <PDF資料夾>          # scan + ocr-local + build（不花錢）
+    python -m esg_extract run <PDF資料夾>          # scan + ocr-local + build（不用 Claude）
     python -m esg_extract gui                      # 開啟瀏覽器介面
 """
 
@@ -56,9 +56,9 @@ def _print_summary(s: dict) -> None:
     print(f"需要 OCR 的頁：{s['pages_need_ocr']}（原因：{s['need_ocr_reasons']}）")
     print(f"本機 OCR 完成：{s['pages_ocr_done']}，可疑頁：{s['pages_suspicious']}，"
           f"Claude 完成：{s['pages_claude_done']}，待送 Claude：{s['pages_claude_pending']}")
-    print(f"費用估算（{s['estimate_note']}，{s['estimate_basis_pages']} 頁，Batch 半價）：")
-    for m, e in s["cost_estimates"].items():
-        print(f"  {m:<20} 約 US${e['usd']:>9.2f}（每千頁 US${e['usd_per_1000_pages']:.2f}）")
+    e = s["claude_estimate"]
+    print(f"送 Claude 的預估（{s['estimate_note']}）：{e['pages']} 頁，約 {e['total_tokens']:,} tokens"
+          f"（每頁約 {e['input_tokens_per_page'] + e['output_tokens_per_page']:,}；訂閱用量官方未公布換算）")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -75,26 +75,23 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--workers", type=int, default=None)
     p.add_argument("--limit", type=int, default=None, help="最多處理幾頁（測試用）")
 
-    sub.add_parser("summary", help="顯示目前進度與費用估算")
+    sub.add_parser("summary", help="顯示目前進度與用量估算")
 
-    p = sub.add_parser("pilot", help="抽樣比較 Claude 模型與 RapidOCR（一般價，約 US$1）")
-    p.add_argument("--n", type=int, default=30)
+    sub.add_parser("claude-login", help="用 Claude Pro／Max 帳號登入（會開瀏覽器，只需一次）")
+    sub.add_parser("claude-check", help="檢查 Claude 登入狀態（不消耗用量）")
+
+    p = sub.add_parser("pilot", help="抽樣比較 Claude 模型與 RapidOCR（會用掉訂閱用量）")
+    p.add_argument("--n", type=int, default=10)
     p.add_argument("--models", default=None, help="逗號分隔，例如 claude-sonnet-5-5,claude-haiku-5-5")
     p.add_argument("--seed", type=int, default=42)
 
-    p = sub.add_parser("claude-submit", help="把可疑頁送 Claude（預設 Batch 半價）")
-    p.add_argument("--budget", type=float, default=None, help="這次最多花多少美元（仍受每月預算限制）")
-    p.add_argument("--model", default=None)
-    p.add_argument("--max-pages", type=int, default=None)
-    p.add_argument("--dry-run", action="store_true", help="只估算不送出")
-    p.add_argument("--sync", action="store_true", help="直接呼叫（一般價、立即完成），適合少量頁面")
+    p = sub.add_parser("claude-run", help="把可疑頁送 Claude 轉錄（用訂閱用量）")
+    p.add_argument("--model", default=None, help="預設讀 config.toml，例如 claude-sonnet-5-5 或 claude-haiku-5-5")
+    p.add_argument("--max-pages", type=int, default=None, help="這次最多處理幾頁")
+    p.add_argument("--wait", action="store_true", help="撞到用量上限時等到重置後自動接續")
     p.add_argument("--all-ocr-pages", action="store_true", help="不只可疑頁，所有 OCR 頁都送")
 
-    sub.add_parser("claude-status", help="查看 batch 狀態與本期花費")
-
-    p = sub.add_parser("claude-collect", help="收回已完成的 batch 結果")
-    p.add_argument("--wait", action="store_true", help="等到所有 batch 完成為止")
-    p.add_argument("--poll", type=int, default=60)
+    sub.add_parser("claude-status", help="查看待處理頁數、今日用量與最近一次用量上限")
 
     p = sub.add_parser("build", help="組裝語料並輸出")
 
@@ -102,7 +99,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--model", default=None, help="bert-base / albert-base / albert-tiny")
     p.add_argument("--device", type=int, default=None, help="-1=CPU，0=第一張 GPU；預設自動")
 
-    p = sub.add_parser("run", help="scan + ocr-local + build（不花錢）")
+    p = sub.add_parser("run", help="scan + ocr-local + build（不用 Claude）")
     p.add_argument("pdf_dir")
     p.add_argument("--workers", type=int, default=1)
 
@@ -126,24 +123,15 @@ def main(argv: list[str] | None = None) -> None:
         _dispatch(args, ws, cfg)
     except KeyboardInterrupt:
         print("\n已中斷。進度已保存，重新執行同一個指令會從中斷處接續。")
-    except Exception as e:  # 把常見的 API 錯誤轉成看得懂的訊息
+    except Exception as e:  # 把常見錯誤轉成看得懂的訊息
         name = type(e).__name__
-        hints = {
-            "AuthenticationError": "API 金鑰無效。請確認 ANTHROPIC_API_KEY（或 esg_work\\.env）是否正確。",
-            "PermissionDeniedError": "這把金鑰沒有權限使用此模型或功能。",
-            "RateLimitError": "觸發速率限制，請稍後再試（Batch 模式較不受影響）。",
-            "NotFoundError": "找不到模型或 batch。請確認 config.toml 的模型名稱。",
-        }
-        msg = str(e)
-        if "credit balance" in msg.lower():
-            hint = "API 額度不足。請到 Claude Console 的 Billing 頁確認 Max 方案額度是否已領取／已用完。"
-        elif name in hints:
-            hint = hints[name]
-        elif "ANTHROPIC_API_KEY" in msg or "api_key" in msg:
-            hint = "尚未設定 API 金鑰：把金鑰寫進 esg_work\\.env（參考 .env.example）或設定環境變數 ANTHROPIC_API_KEY。"
+        if name == "NotLoggedIn":
+            hint = f"{e}\n請先執行：python -m esg_extract claude-login"
+        elif name in ("CLINotFoundError", "CLIConnectionError"):
+            hint = "找不到或無法啟動 Claude Code。請重新安裝：pip install -U claude-agent-sdk"
         else:
             raise
-        print(f"\n錯誤：{hint}\n（{name}: {msg[:300]}）")
+        print(f"\n錯誤：{hint}")
         raise SystemExit(1)
 
 
@@ -159,23 +147,38 @@ def _dispatch(args, ws: Workspace, cfg: dict) -> None:
         _print_summary(s)
     elif args.cmd == "summary":
         _print_summary(pipeline.scan_summary(ws, cfg))
+    elif args.cmd == "claude-login":
+        from .ocr.claude_sub import auth_status, login
+        print("即將開啟瀏覽器，請用你的 Claude 帳號（Pro／Max）登入。登入的是訂閱，不是 API。")
+        login(cfg)
+        _print(auth_status(cfg))
+    elif args.cmd == "claude-check":
+        from .ocr.claude_sub import API_KEY_VARS, auth_status
+        import os
+        st = auth_status(cfg)
+        _print(st)
+        if [k for k in API_KEY_VARS if os.environ.get(k)]:
+            print("注意：環境中有 ANTHROPIC_API_KEY／ANTHROPIC_AUTH_TOKEN。本工具執行 Claude 時會自動移除，"
+                  "確保使用訂閱用量而不是 API 計費。")
+        if not st.get("loggedIn"):
+            print("尚未登入，請執行：python -m esg_extract claude-login")
     elif args.cmd == "pilot":
-        from .ocr.claude_batch import run_pilot
+        from .ocr.claude_sub import run_pilot
         models = args.models.split(",") if args.models else None
         _print(run_pilot(ws, cfg, n=args.n, models=models, seed=args.seed, progress=_Bar("試點")))
-    elif args.cmd == "claude-submit":
-        from .ocr.claude_batch import ClaudeTranscriber
-        tr = ClaudeTranscriber(ws, cfg)
-        _print(tr.submit(budget=args.budget, model=args.model, max_pages=args.max_pages, dry_run=args.dry_run,
-                         sync=args.sync, include_all_ocr=args.all_ocr_pages, progress=_Bar("準備送出")))
+    elif args.cmd == "claude-run":
+        from .ocr.claude_sub import SubscriptionTranscriber
+        res = SubscriptionTranscriber(ws, cfg).run(model=args.model, max_pages=args.max_pages, wait=args.wait,
+                                                    include_all_ocr=args.all_ocr_pages, progress=_Bar("Claude"))
+        _print(res)
+        if res.get("removed_env"):
+            print(f"（已在本次執行中移除 {', '.join(res['removed_env'])}，以確保使用訂閱用量）")
+        if res.get("stopped"):
+            print(f"\n{res['stopped']}。進度已保存，重置後再執行同一個指令即可接續"
+                  "（或加上 --wait 讓程式自動等待）。")
     elif args.cmd == "claude-status":
-        from .ocr.claude_batch import ClaudeTranscriber
-        tr = ClaudeTranscriber(ws, cfg)
-        _print({"period": tr.period(), "spent_usd": round(tr.spent(), 4), "reserved_usd": round(tr.reserved(), 4),
-                "remaining_usd": round(tr.remaining_budget(), 4), "batches": tr.status()})
-    elif args.cmd == "claude-collect":
-        from .ocr.claude_batch import ClaudeTranscriber
-        _print(ClaudeTranscriber(ws, cfg).collect(wait=args.wait, poll_seconds=args.poll, progress=_Bar("收回")))
+        from .ocr.claude_sub import SubscriptionTranscriber
+        _print(SubscriptionTranscriber(ws, cfg).status())
     elif args.cmd == "build":
         _print(pipeline.build(ws, cfg, progress=_Bar("組裝")))
     elif args.cmd == "segment":

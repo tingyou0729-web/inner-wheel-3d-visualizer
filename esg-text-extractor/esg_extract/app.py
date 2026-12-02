@@ -56,10 +56,10 @@ def show_summary(s: dict) -> None:
     c[4].metric("Claude 已完成", f"{s['pages_claude_done']:,}")
     if s["need_ocr_reasons"]:
         st.caption("需要 OCR 的原因：" + "、".join(f"{REASONS.get(k, k)} {v}" for k, v in s["need_ocr_reasons"].items()))
-    rows = [{"模型": m, "預估頁數": e["pages"], "預估費用 (USD, Batch)": e["usd"],
-             "每千頁 (USD)": e["usd_per_1000_pages"]} for m, e in s["cost_estimates"].items()]
-    st.caption(f"費用估算：{s['estimate_note']}")
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    e = s["claude_estimate"]
+    st.caption(f"送 Claude 的預估（{s['estimate_note']}）：{e['pages']:,} 頁，約 {e['total_tokens']:,} tokens"
+               f"（每頁約 {e['input_tokens_per_page'] + e['output_tokens_per_page']:,}）。"
+               "扣的是你的 Claude 訂閱用量；官方未公布用量與 tokens 的換算，實際能處理幾頁請用試點觀察。")
 
 
 REASONS = {"no_text_layer": "沒有文字層", "garbled_bad_chars": "亂碼字元", "garbled_weird_chars": "異常文字系統",
@@ -79,22 +79,23 @@ except FileNotFoundError as e:
 ws = get_ws(work)
 st.sidebar.caption(f"狀態庫：{ws.db_path}")
 
-from esg_extract.ocr.claude_batch import ClaudeTranscriber, _load_dotenv  # noqa: E402
+from esg_extract.ocr.claude_sub import (  # noqa: E402
+    API_KEY_VARS, SubscriptionTranscriber, auth_status, run_pilot,
+)
 
-_load_dotenv(ws.root)
-has_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
-st.sidebar.markdown("**Claude API 金鑰**：" + ("✅ 已設定" if has_key else "⚠️ 未設定（只有 Claude 步驟需要）"))
-tr = ClaudeTranscriber(ws, cfg)
-st.sidebar.markdown(f"**本期預算**（{tr.period()}）：已花 US${tr.spent():.2f}、進行中 US${tr.reserved():.2f}、"
-                    f"剩餘 US${tr.remaining_budget():.2f}")
+tr = SubscriptionTranscriber(ws, cfg)
+cst = tr.status()
+st.sidebar.markdown(f"**Claude（訂閱）**：待處理 {cst['pending_pages']:,} 頁｜今日 {cst['calls_today']} 次呼叫")
+if cst.get("last_limit") and cst["last_limit"].get("resets_at_text"):
+    st.sidebar.caption(f"最近一次撞到用量上限，重置時間：{cst['last_limit']['resets_at_text']}")
 
 tab1, tab2, tab3, tab4, tab5 = st.tabs(["① 匯入與掃描", "② 本機 OCR", "③ Claude 處理難頁", "④ 品質檢查",
                                         "⑤ 匯出與斷詞"])
 
 # ---------------------------------------------------------------- ① 掃描
 with tab1:
-    st.subheader("匯入 PDF 並掃描（免費）")
-    st.write("讀取 PDF 文字層，判斷每一頁是否需要 OCR，並估算費用。已掃描過的檔案會自動跳過。")
+    st.subheader("匯入 PDF 並掃描")
+    st.write("讀取 PDF 文字層，判斷每一頁是否需要 OCR。已掃描過的檔案會自動跳過。")
     col_a, col_b = st.columns(2)
     with col_a:
         folder = st.text_input("方法一：PDF 所在資料夾（會包含子資料夾）", placeholder=r"例如 D:\永續報告書\2023")
@@ -141,42 +142,44 @@ with tab2:
 
 # ---------------------------------------------------------------- ③ Claude
 with tab3:
-    st.subheader("Claude 處理可疑頁")
+    st.subheader("Claude 處理可疑頁（使用你的 Claude Pro 訂閱）")
     st.write("本機 OCR 信心低、小字、直書或疑似簡體的頁面，送 Claude 重新轉錄，並與本機結果交叉比對。"
-             "預設用 Batch API（半價，通常 1 小時內完成，最長 24 小時）。")
-    if not has_key:
-        key = st.text_input("輸入 ANTHROPIC_API_KEY（只在這次執行使用）", type="password")
-        save = st.checkbox("另存到工作資料夾的 .env（只存在你的電腦，請勿分享此資料夾）")
-        if key:
-            os.environ["ANTHROPIC_API_KEY"] = key.strip()
-            if save:
-                (ws.root / ".env").write_text(f"ANTHROPIC_API_KEY={key.strip()}\n", encoding="utf-8")
-            st.rerun()
-    models = list(dict.fromkeys([cfg["claude"]["model"], *cfg["claude"]["pilot_models"], "claude-opus-5-5"]))
-    model = st.selectbox("模型", models, index=0)
-    cap = st.number_input("這次最多花費（USD）", min_value=0.0, value=float(round(tr.remaining_budget(), 2)), step=5.0)
-    c1, c2, c3, c4 = st.columns(4)
+             "扣的是你的訂閱用量（和你平常用 Claude 共用，有 5 小時與每週上限），不需要 API 金鑰。")
+    with st.expander("第一次使用：登入 Claude", expanded=False):
+        st.markdown("1. 雙擊 `open_terminal.bat`\n"
+                    "2. 輸入 `python -m esg_extract claude-login`，在跳出的瀏覽器用你的 Claude 帳號登入\n"
+                    "3. 回到這裡按「檢查登入狀態」\n\n"
+                    "請到 claude.ai 設定確認**沒有開啟額外用量（usage credits）**，以免超過訂閱額度後被另外計費。"
+                    "本工具偵測到要改用額外用量時也會自動停止。")
+    if st.button("檢查登入狀態（不消耗用量）"):
+        info = auth_status(cfg)
+        if info.get("loggedIn"):
+            st.success(f"已登入（方式：{info.get('authMethod')}）")
+        else:
+            st.error("尚未登入：請依上面步驟執行 claude-login。" + (f"（{info['error']}）" if info.get("error") else ""))
+        if any(os.environ.get(k) for k in API_KEY_VARS):
+            st.warning("偵測到 ANTHROPIC_API_KEY 環境變數；執行 Claude 時會自動移除，確保使用訂閱用量。")
+    models = list(dict.fromkeys([cfg["claude"]["model"], *cfg["claude"]["pilot_models"]]))
+    model = st.selectbox("模型（整份語料請固定用同一個）", models, index=0)
+    c1, c2 = st.columns(2)
     with c1:
-        n_pilot = st.number_input("試點頁數", min_value=5, max_value=200, value=30, step=5)
-        if st.button("試點比較（一般價）", disabled=not has_key):
-            from esg_extract.ocr.claude_batch import run_pilot
+        st.markdown("**試點比較**：抽幾頁讓各模型與本機 OCR 對照，看品質與每頁用量。")
+        n_pilot = st.number_input("試點頁數", min_value=1, max_value=100, value=5, step=1)
+        if st.button("開始試點"):
             res = run_pilot(ws, cfg, n=int(n_pilot), progress=progress_cb("試點"))
             st.session_state["pilot"] = res
     with c2:
-        if st.button("估算（不送出）"):
-            st.json(tr.submit(budget=cap, model=model, dry_run=True))
-    with c3:
-        if st.button("送出 Batch（半價）", type="primary", disabled=not has_key):
-            st.json(ClaudeTranscriber(ws, cfg).submit(budget=cap, model=model, progress=progress_cb("準備圖片")))
-    with c4:
-        if st.button("檢查並收回結果", disabled=not has_key):
-            st.json(ClaudeTranscriber(ws, cfg).collect(progress=progress_cb("收回")))
-    if st.button("少量頁面直接處理（一般價、立即完成）", disabled=not has_key):
-        st.json(ClaudeTranscriber(ws, cfg).submit(budget=cap, model=model, sync=True, progress=progress_cb("處理")))
-    batches = tr.status()
-    if batches:
-        st.markdown("#### Batch 紀錄")
-        st.dataframe(pd.DataFrame(batches), hide_index=True, width="stretch")
+        st.markdown("**正式處理**：依序處理可疑頁，每頁完成即存檔，可隨時中斷。")
+        max_pages = st.number_input("這次最多處理幾頁（0 = 全部）", min_value=0, value=50, step=10)
+        wait = st.checkbox("撞到用量上限時自動等待重置後接續（需讓這個視窗一直開著）")
+        if st.button("開始處理", type="primary"):
+            res = SubscriptionTranscriber(ws, cfg).run(model=model, max_pages=max_pages or None, wait=wait,
+                                                       progress=progress_cb("Claude"))
+            if res.get("stopped"):
+                st.warning(f"{res['stopped']}。進度已保存，之後再按一次即可接續。")
+            st.json(res)
+    st.markdown("#### 狀態")
+    st.json(SubscriptionTranscriber(ws, cfg).status())
     report = ws.pilot_dir / "report.html"
     if report.exists():
         st.markdown("#### 試點比較報告")

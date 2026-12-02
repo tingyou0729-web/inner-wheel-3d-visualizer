@@ -213,7 +213,7 @@ def page_states(ws: Workspace, doc_id: str | None = None) -> dict[tuple[str, int
 
 
 def scan_summary(ws: Workspace, cfg: dict[str, Any]) -> dict[str, Any]:
-    from .ocr.claude_batch import estimate_cost
+    from .ocr.claude_sub import estimate_tokens
 
     docs = ws.docs()
     ok_ids = {d["doc_id"] for d in docs if d["status"] == "scanned"}
@@ -232,7 +232,6 @@ def scan_summary(ws: Workspace, cfg: dict[str, Any]) -> dict[str, Any]:
         suspicious += int(bool(s.get("suspicious")))
         claude_done += int(s.get("suspicious", False) and s.get("claude_status") == "ok")
     pending_claude = max(suspicious - claude_done, 0)
-    models = list(dict.fromkeys([cfg["claude"]["model"], *cfg["claude"]["pilot_models"]]))
     est_basis = pending_claude if ocr_done >= needs else max(needs - ocr_done, 0) + pending_claude
     return {
         "docs": len(docs),
@@ -248,7 +247,7 @@ def scan_summary(ws: Workspace, cfg: dict[str, Any]) -> dict[str, Any]:
         "estimate_basis_pages": est_basis,
         "estimate_note": ("已完成本機 OCR：以「可疑頁」估算" if ocr_done >= needs
                           else "本機 OCR 尚未完成：以「全部需 OCR 頁」當上限估算"),
-        "cost_estimates": {m: estimate_cost(est_basis, m, cfg, batch=True) for m in models},
+        "claude_estimate": estimate_tokens(est_basis, cfg),
     }
 
 

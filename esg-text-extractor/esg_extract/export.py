@@ -1,4 +1,4 @@
-"""輸出：每份報告的 pages.jsonl / full.txt / clean.txt，以及整個語料的 CSV、品質報告、manifest。
+"""輸出：每份報告的 pages.jsonl / full.txt / clean.txt，以及整個語料的 CSV、品質報告、Claude 用量、manifest。
 
 CSV 一律用 utf-8-sig（Excel 開啟不亂碼），而且以「段落」為一列，避免超過 Excel 每格 32,767 字上限。
 股票代號以文字存，避免前導 0 消失。
@@ -34,7 +34,7 @@ QC_COLUMNS = ["report_id", "doc_id", "filename", "page", "method", "section_type
 _REVIEW_FLAG_PREFIXES = ("suspicious_not_verified", "claude_", "review_", "ocr_pending")
 _SAFE = re.compile(r"[^0-9A-Za-z_\-一-鿿]+")
 
-TRACKED_PACKAGES = ["pymupdf", "rapidocr", "onnxruntime", "anthropic", "numpy", "streamlit",
+TRACKED_PACKAGES = ["pymupdf", "rapidocr", "onnxruntime", "claude-agent-sdk", "numpy", "streamlit",
                     "ckip-transformers", "torch", "rapidfuzz"]
 
 
@@ -46,6 +46,14 @@ def package_versions() -> dict[str, str]:
         except importlib_metadata.PackageNotFoundError:
             pass
     return out
+
+
+def _claude_cli_version() -> str | None:
+    try:
+        from claude_agent_sdk._cli_version import __cli_version__
+        return __cli_version__
+    except ImportError:
+        return None
 
 
 def needs_review(flags: list[str]) -> bool:
@@ -191,19 +199,20 @@ class Exporter:
             for e in self.ws.errors():
                 w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["ts"])), e["doc_id"],
                             e["path"], e["stage"], e["page_no"], e["message"]])
-        with open(self.out / "spend.csv", "w", encoding="utf-8-sig", newline="") as f:
+        with open(self.out / "claude_usage.csv", "w", encoding="utf-8-sig", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["time", "period", "source", "ref", "model", "input_tokens", "output_tokens", "cost_usd"])
-            for r in self.ws.conn().execute("SELECT * FROM spend ORDER BY ts"):
-                w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["ts"])), r["period"], r["source"],
-                            r["ref"], r["model"], r["input_tokens"], r["output_tokens"], round(r["cost_usd"], 6)])
+            w.writerow(["time", "source", "ref", "model", "input_tokens", "output_tokens",
+                        "api_equivalent_usd_not_billed"])
+            for r in self.ws.conn().execute("SELECT * FROM usage_log ORDER BY ts"):
+                w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["ts"])), r["source"], r["ref"],
+                            r["model"], r["input_tokens"], r["output_tokens"], round(r["api_equivalent_usd"] or 0, 6)])
         if self.cfg["build"].get("write_parquet"):
             self._write_parquet()
         manifest = {
             "tool": "esg-text-extractor", "tool_version": tool_version,
             "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "build_seconds": round(time.time() - self.started, 1),
             "python": sys.version.split()[0], "platform": platform.platform(),
-            "packages": package_versions(), "n_reports": self.n_docs,
+            "packages": package_versions(), "claude_code_cli": _claude_cli_version(), "n_reports": self.n_docs,
             "config": self.cfg,
         }
         with open(self.out / "manifest.json", "w", encoding="utf-8") as f:

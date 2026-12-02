@@ -21,21 +21,19 @@ suspicious_simplified_ratio = 0.02
 suspicious_small_text_px = 18
 
 [claude]
+# 使用你自己的 Claude Pro／Max 訂閱（先執行 python -m esg_extract claude-login），不用 API 金鑰。
+# 建議寫完整模型 ID：整份語料固定用同一個模型，避免引擎差異造成研究偏誤。
 model = "claude-sonnet-5-5"
-monthly_budget_usd = 100.0   # 每個預算週期最多花多少（Max 方案每月含 US$100 API 額度）
-budget_period_start_day = 1  # 改成你的 Max 帳單日，讓預算週期對齊額度發放日
+effort = "low"               # 轉錄不需要深度思考，省用量
+max_visual_tokens = 4784     # 每張圖的大小上限；改成 2500 左右可省將近一半用量，但小字可能變模糊
 split_spreads = true         # 跨頁（左右兩頁）切成兩半分別辨識，小字較清楚
-max_requests_per_batch = 2000
 pilot_models = ["claude-sonnet-5-5", "claude-haiku-5-5"]
-use_server_fallbacks_sync = true   # 同步呼叫遇到拒答時由伺服器改用其他模型（會在結果標記）
-review_min_similarity = 0.60       # 與本機 OCR 的字元重疊率低於此值 → 標記人工檢查
-
-# 每百萬 tokens 價格（美元，一般價）。價格可能調整，請以官方價格頁為準。
-[prices]
-batch_discount = 0.5
-"claude-sonnet-5-5" = { input = 2.0, output = 10.0 }
-"claude-haiku-5-5" = { input = 0.10, output = 0.50 }
-"claude-opus-5-5" = { input = 4.0, output = 20.0 }
+wait_on_limit = false        # 撞到 5 小時／每週用量上限時是否自動等待（命令列加 --wait 也可開啟）
+limit_wait_minutes = 30      # 不知道重置時間時，每隔幾分鐘再試一次
+max_wait_hours = 48          # 最多等多久；超過就停（每週上限可能要等好幾天）
+stop_on_overage = true       # 偵測到要改用付費的「額外用量」時立即停止
+cli_path = ""                # 自訂 Claude Code 執行檔路徑；通常留空，使用 claude-agent-sdk 內建版本
+review_min_similarity = 0.60 # 與本機 OCR 的字元重疊率低於此值 → 標記人工檢查
 
 [build]
 # clean.txt 要排除的頁面類型與區塊類型

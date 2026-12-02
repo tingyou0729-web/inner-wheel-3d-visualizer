@@ -4,6 +4,7 @@
 
 - **先讀 PDF 文字層**。大多數報告書是設計軟體直接輸出的 PDF，文字層比 OCR 準、也快上百倍。
 - **文字層壞掉或是掃描頁才做 OCR**。先用本機 RapidOCR（免費、離線），信心低的「可疑頁」再送 Claude 重新辨識，並和本機結果交叉比對。
+  Claude 使用**你自己的 Claude Pro／Max 訂閱用量**（用帳號登入，不需要 API 金鑰）。
 - **自動清理會干擾文字探勘的內容**，包括康熙部首亂碼、假粗體重疊字、頁首頁尾、目錄、GRI/SASB/TCFD 對照表、確信聲明與表格。
 - **CKIP 斷詞**：斷詞後再把 ESG 專有名詞合併回來（例如範疇三、淨零排放）。
 - **研究可追溯**：每段文字都記錄頁碼和來源（文字層／本機 OCR／Claude），也記錄軟體版本與參數。
@@ -14,7 +15,9 @@
 
 1. 安裝 [Python 3.12](https://www.python.org/downloads/)。安裝畫面記得勾選 **Add python.exe to PATH**。
 2. 雙擊 `install.bat`，會自動建立獨立環境並安裝所需套件。過程中會詢問是否安裝 CKIP 斷詞（需下載約 1–3GB）。
-3. 之後的使用方式：
+3. 第一次使用前登入 Claude（只需一次）：雙擊 `open_terminal.bat`，輸入 `python -m esg_extract claude-login`，在跳出的瀏覽器用你的 Claude 帳號登入。
+   - 不需要另外安裝 Claude Code，`claude-agent-sdk` 已內建。
+4. 之後的使用方式：
    - 雙擊 `run_gui.bat`：開啟瀏覽器介面（拖放 PDF、檢查品質）。
    - 雙擊 `open_terminal.bat`：開啟命令列（大量處理建議用這個）。
 
@@ -32,12 +35,12 @@ pip install -e .            # 加上 CKIP：pip install -e ".[ckip]"
 **命令列**（在 `open_terminal.bat` 開啟的視窗中執行）：
 
 ```bat
-python -m esg_extract scan D:\永續報告書          REM 免費：判斷每頁要不要 OCR、估算費用
-python -m esg_extract ocr-local                   REM 免費：本機 OCR（可隔夜跑、可中斷續跑）
-python -m esg_extract pilot --n 30                REM 約 US$1：抽 30 頁比較 Sonnet / Haiku / 本機 OCR
-python -m esg_extract claude-submit --dry-run     REM 只估算，不送出
-python -m esg_extract claude-submit               REM 送出可疑頁（Batch 半價）
-python -m esg_extract claude-collect --wait       REM 等待並收回結果
+python -m esg_extract scan D:\永續報告書          REM 判斷每頁要不要 OCR
+python -m esg_extract ocr-local                   REM 本機 OCR（可隔夜跑、可中斷續跑）
+python -m esg_extract claude-check                REM 檢查 Claude 登入狀態（不消耗用量）
+python -m esg_extract pilot --n 10                REM 抽 10 頁比較 Sonnet / Haiku / 本機 OCR
+python -m esg_extract claude-run --wait           REM 可疑頁送 Claude，撞到用量上限就等重置後接續
+python -m esg_extract claude-status               REM 待處理頁數、今日用量、上次撞上限的重置時間
 python -m esg_extract build                       REM 組裝語料
 python -m esg_extract segment                     REM CKIP 斷詞
 ```
@@ -49,36 +52,34 @@ python -m esg_extract segment                     REM CKIP 斷詞
 
 ## 3. 處理 2,200 份報告的建議流程
 
-| 步驟 | 指令 | 花費 | 時間（一般筆電） |
-|---|---|---|---|
-| 1. 掃描 | `scan <資料夾> --workers 4` | 免費 | 約 1–3 小時 |
-| 2. 確認中繼資料 | 編輯 `esg_work\metadata_draft.csv`，另存為 `metadata.csv` | 免費 | 依人工時間 |
-| 3. 本機 OCR | `ocr-local --workers 2` | 免費 | 每頁約 2–5 秒，需 OCR 的頁多時可分幾晚跑 |
-| 4. 試點 | `pilot --n 30`，打開 `esg_work\pilot\report.html` 對照 | 約 US$1 | 幾分鐘 |
-| 5. Claude | `claude-submit` → 隔 1 小時左右執行 `claude-collect` | 受每月預算限制 | 每批通常 1 小時內完成 |
-| 6. 組裝 | `build` | 免費 | 數十分鐘 |
-| 7. 斷詞 | `segment`（建議用 GPU 或 Colab） | 免費 | CPU 可能需要數天，GPU 約數小時 |
+| 步驟 | 指令 | 時間（一般筆電） |
+|---|---|---|
+| 1. 掃描 | `scan <資料夾> --workers 4` | 約 1–3 小時 |
+| 2. 確認中繼資料 | 編輯 `esg_work\metadata_draft.csv`，另存為 `metadata.csv` | 依人工時間 |
+| 3. 本機 OCR | `ocr-local --workers 2` | 每頁約 2–5 秒，需 OCR 的頁多時可分幾晚跑 |
+| 4. 試點 | `pilot --n 10`，打開 `esg_work\pilot\report.html` 對照 | 幾分鐘 |
+| 5. Claude | `claude-run --wait`（可隔夜、跨好幾天跑） | 取決於你的訂閱用量上限 |
+| 6. 組裝 | `build` | 數十分鐘 |
+| 7. 斷詞 | `segment`（建議用 GPU 或 Colab） | CPU 可能需要數天，GPU 約數小時 |
 
-**費用**：送進 Claude 的只有「需要 OCR 且本機結果可疑」的頁。第 1 步完成後，`scan` 和 `summary` 會依實際頁數估算各模型的費用。
-以 Sonnet 5.5 搭配 Batch 半價、關閉思考計算，約每千頁 US$13–18；Haiku 5.5 約每千頁 US$1 以下。
+**送 Claude 的量**：只有「需要 OCR 且本機結果可疑」的頁會送出。`scan`／`summary` 會顯示待送頁數與預估 tokens（每頁約 6,000–7,000）。
+訂閱用量和 tokens 的換算官方沒有公布，實際一個 5 小時區間能處理幾頁，請先用試點觀察，再用 `claude-status` 追蹤。
 
-**每月預算**：預設上限 US$100。額度用完會自動停止，下個預算週期再執行一次 `claude-submit` 就會從上次停下的地方接續。
+## 4. 用 Claude Pro 訂閱處理難頁
 
-**Batch 結果只保留 29 天**，送出後請記得執行 `claude-collect`。失敗或逾時的頁面會自動列回待送清單，最多重試 2 次。
+1. **登入**（只需一次）：`python -m esg_extract claude-login`，在瀏覽器用你的 Claude 帳號登入。之後用 `claude-check` 確認狀態，這個指令不消耗用量。
+2. **試點**：`pilot --n 10` 會讓 Sonnet 與 Haiku 各轉錄 10 頁，和本機 OCR 一起放進 `esg_work\pilot\report.html` 對照，並記錄每頁用掉多少 tokens。選好模型後寫進 `config.toml` 的 `model`，**整份語料固定用同一個模型**。
+3. **正式處理**：`claude-run --wait`。
+   - 依序處理可疑頁，每頁完成就存檔，可隨時中斷（Ctrl+C），重跑會接續。
+   - 撞到用量上限時：沒加 `--wait` 會停下並顯示重置時間；加了 `--wait` 會等到重置後自動接續（最多等 `max_wait_hours` 小時）。
+   - 失敗的頁會自動重試，最多 2 次；Claude 拒絕轉錄的頁會保留本機 OCR 結果並標記需要人工檢查。
 
-## 4. 設定 Claude API（使用 Max 方案內含的每月 US$100 額度）
-
-1. 到 claude.ai 的 **設定 → 帳單（Billing）→ API credits**，把一個 Claude Console 組織連結到你的 Max 方案。每月額度會自動進到那個組織。
-   - 這筆額度不能用在 Claude Code。
-   - 額度每月到期，不會累積。
-2. 到 [Claude Console](https://platform.claude.com/) 建立 API 金鑰。
-3. 二擇一設定金鑰：
-   - 在介面的「③ Claude」分頁輸入。
-   - 把 `.env.example` 複製成 `esg_work\.env`，填入金鑰。
-   - **不要把 `.env` 分享給別人，也不要上傳。**
-4. 建議在 Console 為這個專案開一個專用 workspace 並設定 **spend limit**，作為花費的硬上限，和本工具的預算控管雙重保險。
-5. 把 `config.toml` 的 `budget_period_start_day` 改成你的 Max 帳單日，讓預算週期和額度發放日對齊。
-   - 若你有另外申請研究用 credit，可以提高 `monthly_budget_usd`。
+**使用訂閱用量要注意：**
+- 用量和你平常使用 Claude、Claude Code **共用**，有 **5 小時** 與 **每週** 上限，官方沒有公布確切數字。程式跑的時候，你自己用 Claude 的額度也會變少。
+- 請到 claude.ai 設定確認**沒有開啟「額外用量（usage credits）」**，否則超過訂閱額度後會另外計費。本工具偵測到要改用額外用量時也會自動停止（`stop_on_overage`）。
+- 執行時程式會自動移除 `ANTHROPIC_API_KEY`／`ANTHROPIC_AUTH_TOKEN` 環境變數，確保扣的是訂閱用量，而不是 API 計費。
+- **想處理更多頁**：改用 Haiku，或把 `config.toml` 的 `max_visual_tokens` 從 4784 調到 2500 左右（每頁用量約少一半，但小字可能變模糊，請用試點確認）。
+- 本工具只供**你本人用自己的帳號**使用。請不要把它架成服務讓別人用你的帳號登入；實驗室同學請各自用自己的帳號。
 
 ## 5. 輸出檔案（`esg_work\output\`）
 
@@ -92,8 +93,8 @@ python -m esg_extract segment                     REM CKIP 斷詞
 | `corpus_reports.csv` | 一份報告一列：中繼資料、頁數、**各來源頁數與 OCR 頁比例**、需人工檢查頁數、字數 |
 | `corpus_tokens.jsonl` | 斷詞結果，一段一筆 |
 | `qc_pages.csv` | 每頁品質：為何需要 OCR、亂碼率、OCR 信心、Claude 狀態、與本機 OCR 的相似度、是否需人工檢查 |
-| `errors.csv` / `spend.csv` | 錯誤紀錄／每次 Claude 呼叫的 tokens 與費用 |
-| `manifest.json` | 工具版本、套件版本、模型 ID、全部參數（寫研究方法時引用） |
+| `errors.csv` / `claude_usage.csv` | 錯誤紀錄／每次 Claude 呼叫的模型與 tokens（另附 SDK 估算的等值 API 金額，僅供參考，訂閱不會另外收費） |
+| `manifest.json` | 工具版本、套件與 Claude Code 版本、模型 ID、全部參數（寫研究方法時引用） |
 
 報告 ID 的命名方式是 `股票代號_報告年度`，例如 `2330_2023`。英文版會加上 `_en`。
 
@@ -159,6 +160,6 @@ body = df[df.in_clean == 1]
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest -q                  # 測試會自動產生模擬報告書，不需要網路、不會呼叫 API
+python -m pytest -q                  # 測試會自動產生模擬報告書，不需要網路、不會呼叫 Claude
 python tests/make_fixtures.py out/   # 另外產生測試用 PDF
 ```

@@ -25,5 +25,11 @@ echo.
 set /p CKIP=要一併安裝 CKIP 斷詞嗎？需下載約 1-3GB [y/N]:
 if /i "%CKIP%"=="y" pip install -e .[ckip]
 echo.
-echo 安裝完成！雙擊 run_gui.bat 開啟介面，或雙擊 open_terminal.bat 使用命令列。
+echo 安裝完成！
+echo.
+echo 第一次使用 Claude 處理難頁前，請先登入你的 Claude 帳號（只需一次）：
+echo   1. 雙擊 open_terminal.bat
+echo   2. 輸入 python -m esg_extract claude-login
+echo.
+echo 之後雙擊 run_gui.bat 開啟介面，或用 open_terminal.bat 執行命令列。
 pause

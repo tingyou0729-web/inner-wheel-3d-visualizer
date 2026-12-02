@@ -42,33 +42,28 @@ DEFAULTS: dict[str, Any] = {
         "suspicious_vertical_share": 0.30,
     },
     "claude": {
+        # 用你自己的 Claude Pro／Max 訂閱登入（python -m esg_extract claude-login），不用 API 金鑰。
+        # 建議寫完整模型 ID（不要只寫 sonnet），整個語料才會固定用同一個模型。
         "model": "claude-sonnet-5-5",
-        "max_tokens": 8192,
-        "effort": "low",
-        "max_visual_tokens": 4784,
+        "effort": "low",                  # 轉錄不需要深度思考，省用量
+        "max_turns": 3,                   # 結構化輸出驗證失敗時可重試
+        "max_visual_tokens": 4784,        # 圖片大小上限；調低（例如 2500）可省用量，但小字可能變模糊
         "max_long_edge": 2576,
         "jpeg_quality": 85,
         "split_spreads": True,
         "prompt_version": "transcribe_v1",
-        "max_batch_bytes": 100_000_000,   # 每批上限（API 上限 256MB，保守設定）
-        "max_requests_per_batch": 2000,
-        "est_output_tokens": 1800,        # 每頁輸出 tokens 預估（估價用）
-        "est_prompt_tokens": 700,         # 系統提示＋schema 等文字 tokens 預估
-        "monthly_budget_usd": 100.0,
-        "budget_period_start_day": 1,     # 預算週期起始日（對齊 Max 帳單日）
+        "est_output_tokens": 1800,        # 每頁輸出 tokens 預估（估算用）
+        "est_prompt_tokens": 700,
         "pilot_models": ["claude-sonnet-5-5", "claude-haiku-5-5"],
-        "use_server_fallbacks_sync": True,  # 同步呼叫（pilot/--sync）時啟用伺服器端 fallback
+        "wait_on_limit": False,           # 撞到用量上限時是否自動等待（命令列 --wait 也可開啟）
+        "limit_wait_minutes": 30,         # 不知道重置時間時，每隔幾分鐘再試
+        "max_wait_hours": 48,             # 最多等多久（每週上限可能要等好幾天，超過就停）
+        "stop_on_overage": True,          # 偵測到要改用付費的「額外用量」時立即停止
+        "cli_path": "",                   # 自訂 Claude Code 執行檔路徑（通常留空，使用 SDK 內建）
         # 交叉比對
         "review_min_similarity": 0.60,
         "review_max_len_ratio": 1.5,
         "review_min_len_ratio": 0.6,
-    },
-    # 每百萬 tokens 價格（USD，一般價；Batch 自動套用 batch_discount）。價格會變，請自行更新。
-    "prices": {
-        "batch_discount": 0.5,
-        "claude-sonnet-5-5": {"input": 2.0, "output": 10.0},
-        "claude-haiku-5-5": {"input": 0.10, "output": 0.50},
-        "claude-opus-5-5": {"input": 4.0, "output": 20.0},
     },
     "build": {
         "header_footer_margin_y": 0.08,

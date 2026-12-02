@@ -21,17 +21,11 @@ CREATE TABLE IF NOT EXISTS pages(
 CREATE TABLE IF NOT EXISTS errors(
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, doc_id TEXT, path TEXT, stage TEXT,
     page_no INTEGER, message TEXT);
-CREATE TABLE IF NOT EXISTS batches(
-    batch_id TEXT PRIMARY KEY, created_at REAL, model TEXT, n_requests INTEGER,
-    est_cost REAL, status TEXT, period TEXT, collected INTEGER DEFAULT 0);
-CREATE TABLE IF NOT EXISTS batch_items(
-    custom_id TEXT PRIMARY KEY, batch_id TEXT, doc_id TEXT, page_no INTEGER, tile TEXT,
-    status TEXT, updated_at REAL);
-CREATE TABLE IF NOT EXISTS spend(
-    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, period TEXT, source TEXT, ref TEXT,
-    model TEXT, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL);
+CREATE TABLE IF NOT EXISTS usage_log(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, day TEXT, source TEXT, ref TEXT,
+    model TEXT, input_tokens INTEGER, output_tokens INTEGER, api_equivalent_usd REAL);
+CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT, updated_at REAL);
 CREATE INDEX IF NOT EXISTS idx_pages_stage ON pages(stage);
-CREATE INDEX IF NOT EXISTS idx_items_batch ON batch_items(batch_id);
 """
 
 
@@ -139,6 +133,16 @@ class Workspace:
     def delete_stage(self, doc_id: str, stage: str) -> None:
         with self.connect() as c:
             c.execute("DELETE FROM pages WHERE doc_id=? AND stage=?", (doc_id, stage))
+
+    # ------------------------------------------------------------ 小型狀態值
+    def set_kv(self, key: str, value: Any) -> None:
+        with self.connect() as c:
+            c.execute("INSERT OR REPLACE INTO kv(key, value, updated_at) VALUES(?,?,?)",
+                      (key, json.dumps(value, ensure_ascii=False), time.time()))
+
+    def get_kv(self, key: str, default: Any = None) -> Any:
+        r = self.conn().execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+        return json.loads(r["value"]) if r else default
 
     # ------------------------------------------------------------ errors
     def log_error(self, doc_id: str | None, path: str | None, stage: str, message: str,
