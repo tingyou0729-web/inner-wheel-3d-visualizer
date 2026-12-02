@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from functools import lru_cache
-from importlib import resources
 
 # CJK 部首補充區（U+2E80–2EFF）沒有 NFKC 對應，常見於台灣 PDF 字型錯誤對照。
 # 只收錄在繁體文脈下有明確獨立字的部首。
@@ -64,11 +62,10 @@ def is_weird_char(ch: str) -> bool:
             or 0x1100 <= cp <= 0x11FF or 0xAC00 <= cp <= 0xD7AF)  # 韓文
 
 
-@lru_cache(maxsize=1)
 def simplified_chars() -> frozenset[str]:
-    text = resources.files("esg_extract.data").joinpath("simplified_chars.txt").read_text("utf-8")
-    chars = "".join(line for line in text.splitlines() if not line.startswith("#"))
-    return frozenset(chars.strip())
+    """只會出現在簡體中文的字（依 OpenCC 字典）。"""
+    from .traditional import simplified_only_chars
+    return simplified_only_chars()
 
 
 def simplified_ratio(text: str) -> float:
@@ -106,7 +103,7 @@ _RE_CN_ZERO = re.compile(rf"(?<=[{_CN_NUMERALS}])[○◯Ｏ](?=[{_CN_NUMERALS}�
 _RE_ASCII_PUNCT_CJK = re.compile(r"(?<=[一-鿿㐀-䶿])\s*([,;:?!])\s*(?=[一-鿿㐀-䶿「『（])")
 
 
-def normalize_text(text: str, *, opencc: bool = False) -> str:
+def normalize_text(text: str) -> str:
     """把一段文字正規化。可重複套用（idempotent）。"""
     if not text:
         return ""
@@ -119,22 +116,7 @@ def normalize_text(text: str, *, opencc: bool = False) -> str:
     text = _RE_ASCII_PUNCT_CJK.sub(lambda m: _ASCII_TO_FULL[m.group(1)], text)
     text = _RE_CJK_SPACE.sub("", text)                # 「永 續 報 告」→「永續報告」
     text = _RE_MULTISPACE.sub(" ", text)
-    if opencc:
-        text = _opencc_s2tw(text)
     return text.strip()
-
-
-@lru_cache(maxsize=1)
-def _opencc_converter():
-    try:
-        import opencc  # opencc-python-reimplemented
-    except ImportError as e:  # pragma: no cover
-        raise RuntimeError("opencc_convert=true 需要先安裝：pip install opencc-python-reimplemented") from e
-    return opencc.OpenCC("s2tw")
-
-
-def _opencc_s2tw(text: str) -> str:
-    return _opencc_converter().convert(text)
 
 
 _RE_LIST_START = re.compile(r"^(?:[•●■◆▪‧・✓◎►▶➤]|[①-⑳]|\(?[0-9]{1,2}[).、]|\(?[一二三四五六七八九十]{1,3}[)、）]|（[一二三四五六七八九十0-9]{1,3}）)")

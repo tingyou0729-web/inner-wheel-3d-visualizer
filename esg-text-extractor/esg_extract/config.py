@@ -72,9 +72,13 @@ DEFAULTS: dict[str, Any] = {
         "clean_exclude_sections": ["toc", "gri_index", "sasb_index", "tcfd_index", "assurance"],
         "clean_exclude_block_types": ["header_footer", "page_number", "table", "figure_text"],
         "table_numeric_ratio": 0.35,
-        "opencc_convert": False,
         "write_parquet": False,
         "workers": 1,
+    },
+    "traditional": {
+        # 輸入的 PDF 都是繁體時，把辨識或抽取結果中的簡體字形保守地改回繁體（見 traditional.py）
+        "enabled": True,
+        "apply_to": ["text_layer", "rapidocr", "claude"],
     },
     "metadata": {
         # 檔名解析樣式（Python regex，具名群組 code / year / roc_year / company）。依序嘗試。

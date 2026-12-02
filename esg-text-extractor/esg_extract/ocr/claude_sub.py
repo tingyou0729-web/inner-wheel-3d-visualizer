@@ -29,6 +29,7 @@ from typing import Any, Callable
 from ..models import Block, Line, PageResult
 from ..normalize import is_cjk, simplified_ratio
 from ..store import Workspace
+from ..traditional import applies_to, count_changes, to_traditional
 
 STAGE_TL, STAGE_OCR, STAGE_CLAUDE = "text_layer", "rapidocr", "claude"
 RETRYABLE = {"error", "parse_error", "partial", "truncated"}
@@ -518,6 +519,10 @@ class SubscriptionTranscriber:
             if rapid:
                 rapid_text = "".join(ln["text"] for b in rapid["blocks"] for ln in b["lines"])
             claude_text = "".join(b["text"] for t in expected for b in tiles[t].get("blocks", []))
+            if applies_to(self.cfg, "claude"):           # 簡繁修正後再比對，只標記真的無法修正的簡體字
+                fixed_text = to_traditional(claude_text)
+                rec["trad_fixes"] = count_changes(claude_text, fixed_text)
+                claude_text = fixed_text
             rec["check"], rec["flags"] = cross_check(claude_text, rapid_text, self.cfg)
             served = {tiles[t].get("served_model") for t in expected} - {None}
             rec["served_models"] = sorted(served)

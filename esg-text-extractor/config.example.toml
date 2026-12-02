@@ -39,8 +39,14 @@ review_min_similarity = 0.60 # 與本機 OCR 的字元重疊率低於此值 → 
 # clean.txt 要排除的頁面類型與區塊類型
 clean_exclude_sections = ["toc", "gri_index", "sasb_index", "tcfd_index", "assurance"]
 clean_exclude_block_types = ["header_footer", "page_number", "table", "figure_text"]
-opencc_convert = false       # true：用 OpenCC 把簡體字轉繁體（需另裝 opencc-python-reimplemented；可能誤轉）
 write_parquet = false        # true：另外輸出 .parquet（pandas / R arrow 讀取較快）
+
+[traditional]
+# 輸入的 PDF 都是繁體時，把結果中的簡體字形保守地改回繁體：
+# 只改「只會出現在簡體」的字（发→發、这→這），有歧義的字（干、台、后、里）只在確定是簡體詞時才改，
+# 所以「干擾」「台灣」「防制法」這類正確的繁體不會被改動。每頁修正幾個字記錄在 qc_pages.csv 的 trad_fixes。
+enabled = true
+apply_to = ["text_layer", "rapidocr", "claude"]   # 若 PDF 本身就含簡體內容，可拿掉 "text_layer"
 
 [metadata]
 # 檔名解析樣式（依序嘗試）。若你的檔名有固定格式，把它放在最前面。

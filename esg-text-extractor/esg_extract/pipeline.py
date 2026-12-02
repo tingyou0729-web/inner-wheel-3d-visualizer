@@ -19,6 +19,7 @@ from .metadata import combine_guesses, guess_from_content, guess_from_filename
 from .models import PageResult
 from .quality import assess_ocr, assess_text_layer, ocr_metrics, text_stats
 from .store import Workspace
+from .traditional import applies_to, count_changes, fix_lines, to_traditional
 
 STAGE_TL = "text_layer"
 STAGE_OCR = "rapidocr"
@@ -282,10 +283,12 @@ def ocr_document(path: str, page_nos: list[int], cfg: dict[str, Any]) -> dict[st
                 page = doc[pno - 1]
                 img, scale = render_page(page, dpi=cfg["ocr"]["dpi"])
                 pr = eng.ocr(img, scale, pno, page.rect.width, page.rect.height)
+                fixed = fix_lines([ln for b in pr.blocks for ln in b.lines], cfg, "rapidocr")
                 ink = ink_ratio(page)
-                m = ocr_metrics(pr, scale)
+                m = ocr_metrics(pr, scale)          # 簡繁修正後才判斷是否可疑（只剩真的無法修正的簡體字才算）
                 susp, reasons = assess_ocr(m, cfg, ink)
-                m.update({"ink_ratio": round(ink, 4), "suspicious": susp, "suspicious_reasons": reasons})
+                m.update({"ink_ratio": round(ink, 4), "suspicious": susp, "suspicious_reasons": reasons,
+                          "trad_fixes": fixed})
                 pr.metrics = m
                 out["pages"].append((pno, pr.to_dict()))
             except Exception as e:
@@ -339,6 +342,40 @@ def ocr_local(ws: Workspace, cfg: dict[str, Any], *, workers: int | None = None,
     return scan_summary(ws, cfg)
 
 
+def recheck_ocr(ws: Workspace, cfg: dict[str, Any], *, progress: Progress = _noop) -> dict[str, Any]:
+    """不重新辨識，直接用目前設定重新整理已完成的本機 OCR 結果：
+    套用簡繁修正，並重新判斷哪些頁可疑（例如只因簡體字被列為可疑的頁，修正後就不必送 Claude）。"""
+    scale = cfg["ocr"]["dpi"] / 72.0
+    docs = ws.docs("scanned")
+    summary = {"pages": 0, "chars_fixed": 0, "suspicious_before": 0, "suspicious_after": 0}
+    for i, d in enumerate(docs, 1):
+        ocr = ws.get_pages(d["doc_id"], STAGE_OCR)
+        if not ocr:
+            progress(i, len(docs), d["filename"])
+            continue
+        versions = ws.page_versions(d["doc_id"], STAGE_OCR)
+        updated: dict[str, list[tuple[int, dict]]] = {}
+        for pno, data in ocr.items():
+            pr = PageResult.from_dict(data)
+            old = pr.metrics or {}
+            fixed = fix_lines([ln for b in pr.blocks for ln in b.lines], cfg, "rapidocr")
+            ink = old.get("ink_ratio")
+            m = ocr_metrics(pr, scale)
+            susp, reasons = assess_ocr(m, cfg, ink)
+            m.update({"ink_ratio": ink, "suspicious": susp, "suspicious_reasons": reasons,
+                      "trad_fixes": int(old.get("trad_fixes", 0)) + fixed})
+            pr.metrics = m
+            summary["pages"] += 1
+            summary["chars_fixed"] += fixed
+            summary["suspicious_before"] += int(bool(old.get("suspicious")))
+            summary["suspicious_after"] += int(susp)
+            updated.setdefault(versions.get(pno, "recheck"), []).append((pno, pr.to_dict()))
+        for version, items in updated.items():
+            ws.put_pages(d["doc_id"], STAGE_OCR, version, items)
+        progress(i, len(docs), d["filename"])
+    return summary
+
+
 # ====================================================================== build
 
 def assemble_document(ws: Workspace, doc_row, cfg: dict[str, Any]) -> list[PageResult]:
@@ -351,7 +388,6 @@ def assemble_document(ws: Workspace, doc_row, cfg: dict[str, Any]) -> list[PageR
     tl = ws.get_pages(doc_id, STAGE_TL)
     ocr = ws.get_pages(doc_id, STAGE_OCR)
     cl = ws.get_pages(doc_id, STAGE_CLAUDE)
-    opencc = bool(cfg["build"].get("opencc_convert"))
     spread_ratio = cfg["scan"]["spread_aspect_ratio"]
     pages: list[PageResult] = []
     for pno in sorted(tl):
@@ -381,13 +417,22 @@ def assemble_document(ws: Workspace, doc_row, cfg: dict[str, Any]) -> list[PageR
         chosen.flags = list(dict.fromkeys(t.flags + flags))
         if chosen.source in ("text_layer", "rapidocr"):
             chosen.blocks = order_blocks(chosen.blocks, chosen.width, chosen.height, spread_ratio=spread_ratio)
+        trad_fixes = 0
         for blk in chosen.blocks:
             if blk.source == "claude" and blk.type == "table":
-                blk.text = normalize_text(blk.raw_text(), opencc=opencc)      # 表格保留換行
+                text = normalize_text(blk.raw_text())      # 表格保留換行
             elif blk.source == "claude":
-                blk.text = normalize_text(join_lines(blk.raw_text().split("\n")), opencc=opencc)
+                text = normalize_text(join_lines(blk.raw_text().split("\n")))
             else:
-                blk.text = normalize_text(join_lines([ln.text for ln in blk.lines]), opencc=opencc)
+                text = normalize_text(join_lines([ln.text for ln in blk.lines]))
+            if applies_to(cfg, blk.source):
+                new = to_traditional(text)
+                trad_fixes += count_changes(text, new)
+                text = new
+            blk.text = text
+        if chosen.source == "rapidocr":                  # 加上 OCR 階段已修正的字數
+            trad_fixes += int(chosen.metrics.get("ocr_trad_fixes", 0) or 0)
+        chosen.metrics["trad_fixes"] = trad_fixes
         chosen.blocks = [b for b in chosen.blocks if b.text]
         pages.append(chosen)
     mark_headers_footers([p for p in pages if p.source != "claude"], cfg)

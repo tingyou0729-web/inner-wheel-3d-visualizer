@@ -139,6 +139,12 @@ with tab2:
         s = pipeline.ocr_local(ws, cfg, workers=1, limit=limit or None, progress=progress_cb("本機 OCR"))
         st.success("完成")
         show_summary(s)
+    st.markdown("**已經跑過的 OCR 結果有簡體字？** 不用重新辨識，按下面按鈕即可套用簡繁修正，"
+                "並重新判斷哪些頁需要送 Claude；之後到「⑤ 匯出」重新組裝語料。")
+    if st.button("重新檢查已完成的 OCR（套用簡繁修正）"):
+        r = pipeline.recheck_ocr(ws, cfg, progress=progress_cb("重新檢查"))
+        st.success(f"重新檢查 {r['pages']} 頁：修正簡體字 {r['chars_fixed']} 個；"
+                   f"可疑頁 {r['suspicious_before']} → {r['suspicious_after']}")
 
 # ---------------------------------------------------------------- ③ Claude
 with tab3:

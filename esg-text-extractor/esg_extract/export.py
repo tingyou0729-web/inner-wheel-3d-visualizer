@@ -26,10 +26,11 @@ PARAGRAPH_COLUMNS = ["report_id", "doc_id", "stock_code", "company", "report_yea
 REPORT_COLUMNS = ["report_id", "doc_id", "filename", "stock_code", "company", "report_year", "industry",
                   "language", "metadata_confirmed", "n_pages", "n_pages_text_layer", "n_pages_rapidocr",
                   "n_pages_claude", "n_pages_ocr_pending", "share_ocr_pages", "n_pages_needs_review",
-                  "n_chars_full", "n_chars_clean", "n_paragraphs_clean", "section_pages", "path"]
+                  "n_chars_full", "n_chars_clean", "n_paragraphs_clean", "trad_fixes", "section_pages", "path"]
 QC_COLUMNS = ["report_id", "doc_id", "filename", "page", "method", "section_type", "needs_ocr_reasons",
               "n_chars_text_layer", "bad_ratio", "weird_ratio", "image_coverage", "ocr_mean_conf",
-              "ocr_suspicious_reasons", "claude_status", "similarity", "len_ratio", "flags", "needs_review"]
+              "ocr_suspicious_reasons", "claude_status", "similarity", "len_ratio", "trad_fixes", "flags",
+              "needs_review"]
 
 _REVIEW_FLAG_PREFIXES = ("suspicious_not_verified", "claude_", "review_", "ocr_pending")
 _SAFE = re.compile(r"[^0-9A-Za-z_\-一-鿿]+")
@@ -173,6 +174,7 @@ class Exporter:
                     "ocr_suspicious_reasons": "|".join(mt.get("ocr_suspicious_reasons", []) or []),
                     "claude_status": mt.get("claude_status", "") or "",
                     "similarity": mt.get("similarity", ""), "len_ratio": mt.get("len_ratio", ""),
+                    "trad_fixes": mt.get("trad_fixes", 0),
                     "flags": "|".join(p.flags), "needs_review": int(review)})
         n = len(pages)
         ocr_pages = counts.get("rapidocr", 0) + counts.get("claude", 0)
@@ -185,6 +187,7 @@ class Exporter:
             "n_pages_claude": counts.get("claude", 0), "n_pages_ocr_pending": n_pending,
             "share_ocr_pages": round(ocr_pages / n, 4) if n else 0, "n_pages_needs_review": n_review,
             "n_chars_full": n_full, "n_chars_clean": n_clean, "n_paragraphs_clean": n_par_clean,
+            "trad_fixes": sum(int(p.metrics.get("trad_fixes", 0) or 0) for p in pages),
             "section_pages": json.dumps(sections, ensure_ascii=False), "path": d["path"]})
         self.n_docs += 1
         return rid

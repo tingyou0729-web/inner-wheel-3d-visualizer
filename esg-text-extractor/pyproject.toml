@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "esg-text-extractor"
-version = "0.2.0"
+version = "0.2.1"
 description = "台灣永續報告書文字擷取工具：PDF 文字層 + 本機 OCR + Claude（訂閱）處理難頁 + CKIP 斷詞，輸出文字探勘語料"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -19,13 +19,13 @@ dependencies = [
     "streamlit>=1.35",
     "pandas>=2.0",
     "rapidfuzz>=3.0",
+    "opencc-python-reimplemented>=0.1.7",
     "tqdm>=4.66",
     "tomli>=2.0; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
 ckip = ["ckip-transformers>=0.3.4", "torch>=2.0"]
-opencc = ["opencc-python-reimplemented>=0.1.7"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]

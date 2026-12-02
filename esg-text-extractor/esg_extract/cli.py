@@ -77,6 +77,8 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("ocr-local", help="本機 RapidOCR（免費）")
     p.add_argument("--workers", type=int, default=None)
     p.add_argument("--limit", type=int, default=None, help="最多處理幾頁（測試用）")
+    p.add_argument("--recheck", action="store_true",
+                   help="不重新辨識，只對已完成的 OCR 結果套用簡繁修正並重新判斷可疑頁")
 
     sub.add_parser("summary", help="顯示目前進度與用量估算")
 
@@ -146,8 +148,14 @@ def _dispatch(args, ws: Workspace, cfg: dict) -> None:
         _print_summary(s)
         print(f"\n已產生 {ws.root / 'metadata_draft.csv'}：請確認代號/公司/年度後另存為 {ws.root / 'metadata.csv'}")
     elif args.cmd == "ocr-local":
-        s = pipeline.ocr_local(ws, cfg, workers=args.workers, limit=args.limit, progress=_Bar("本機OCR"))
-        _print_summary(s)
+        if args.recheck:
+            r = pipeline.recheck_ocr(ws, cfg, progress=_Bar("重新檢查"))
+            print(f"\n重新檢查 {r['pages']} 頁：修正簡體字 {r['chars_fixed']} 個；"
+                  f"可疑頁 {r['suspicious_before']} → {r['suspicious_after']}")
+            print("請再執行 build 讓輸出檔套用修正。")
+        else:
+            s = pipeline.ocr_local(ws, cfg, workers=args.workers, limit=args.limit, progress=_Bar("本機OCR"))
+            _print_summary(s)
     elif args.cmd == "summary":
         _print_summary(pipeline.scan_summary(ws, cfg))
     elif args.cmd == "claude-login":
