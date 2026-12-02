@@ -19,6 +19,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import __version__
 from .config import load_config
 from .store import Workspace
 
@@ -65,6 +66,8 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="esg-extract", description="台灣永續報告書文字擷取工具")
     ap.add_argument("--work", default="esg_work", help="工作資料夾（狀態庫與輸出都放這裡），預設 ./esg_work")
     ap.add_argument("--config", default=None, help="設定檔路徑，預設讀取目前目錄的 config.toml（若存在）")
+    ap.add_argument("--version", action="version",
+                    version=f"esg-text-extractor {__version__}（Claude：訂閱模式，指令 claude-login / claude-run）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("scan", help="掃描 PDF：抽文字層並判斷每頁是否需要 OCR（免費）")
