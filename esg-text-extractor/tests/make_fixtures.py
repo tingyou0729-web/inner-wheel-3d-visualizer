@@ -131,3 +131,97 @@ if __name__ == "__main__":
     target = Path(sys.argv[1] if len(sys.argv) > 1 else "tests/fixtures")
     for k, v in make_all(target).items():
         print(k, v)
+
+
+# ---------------------------------------------------------------- 照片裡的文字（獎盃）測試頁
+
+TROPHY_TEXTS = ("卓越永續獎", "傑出企業")
+PHOTO_BODY = "本公司持續推動永續治理，並於年度內完成溫室氣體盤查與第三方查證。我們將持續強化供應鏈管理與人才培育，落實淨零轉型目標。"
+
+
+def _realistic_photo(w, h, text, seed):
+    """有紋理、物件與金屬反光的合成照片，下方獎盃底座上有文字。"""
+    import io as _io
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+    r = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:h, 0:w]
+    img = np.zeros((h, w, 3), np.float32)
+    for k in range(6):
+        f = 6 + 30 * r.random()
+        ph = r.random(3) * 6
+        img += (40 / (k + 1)) * np.stack([np.sin(xx / f + ph[0]) * np.cos(yy / (f * 1.3) + ph[1]),
+                                         np.sin((xx + yy) / (f * 0.7) + ph[2]), np.cos(xx / (f * 1.7))], -1)
+    img += np.array([110, 95, 80]) + r.normal(0, 12, img.shape)
+    pil = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))
+    d = ImageDraw.Draw(pil)
+    for _ in range(25):
+        x, y, s = r.integers(0, w), r.integers(0, h), r.integers(10, 60)
+        d.ellipse([x, y, x + s, y + s], fill=tuple(int(v) for v in r.integers(30, 230, 3)))
+    shade = (np.sin(xx / 9.0) * 40 + 180)[..., None] * np.array([1.0, 0.82, 0.3])
+    mask = Image.new("L", (w, h), 0)
+    md = ImageDraw.Draw(mask)
+    md.ellipse([w * 0.3, h * 0.15, w * 0.7, h * 0.55], fill=255)
+    md.rectangle([w * 0.42, h * 0.55, w * 0.58, h * 0.75], fill=255)
+    m = np.asarray(mask, np.float32)[..., None] / 255
+    arr = np.asarray(pil, np.float32) * (1 - m) + np.clip(shade + r.normal(0, 10, shade.shape), 0, 255) * m
+    pil = Image.fromarray(arr.astype(np.uint8))
+    d = ImageDraw.Draw(pil)
+    d.rectangle([w * 0.25, h * 0.75, w * 0.75, h * 0.9], fill=(55, 38, 22))
+    d.text((w * 0.28, h * 0.78), text, fill=(235, 215, 140), font=ImageFont.truetype(font_path(), int(h * 0.06)))
+    buf = _io.BytesIO()
+    pil.save(buf, "JPEG", quality=80)
+    return buf.getvalue()
+
+
+def make_photo_scan(path: Path) -> None:
+    """整頁掃描影像：內文、綠色橫幅標題、短段落、兩張獎盃照片、圖說。"""
+    import io as _io
+    from PIL import Image, ImageDraw, ImageFont
+
+    W, H = 1654, 2339                                    # A4 @ 200 dpi
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    f = ImageFont.truetype(font_path(), 34)
+    y, line = 150, ""
+    for ch in PHOTO_BODY * 2:
+        line += ch
+        if d.textlength(line, font=f) > 700:
+            d.text((150, y), line, fill="black", font=f)
+            y, line = y + 52, ""
+    d.text((150, y), line, fill="black", font=f)
+    banner = Image.new("RGB", (900, 90), (30, 110, 90))
+    ImageDraw.Draw(banner).text((20, 18), "永續治理專欄", fill="white", font=ImageFont.truetype(font_path(), 45))
+    img.paste(banner, (150, 650))
+    d.text((950, 160), "短段落：", fill="black", font=f)
+    d.text((950, 212), "本年度榮獲兩項獎項。", fill="black", font=f)
+    img.paste(Image.open(_io.BytesIO(_realistic_photo(700, 600, "卓越永續獎 2023", 1))), (150, 900))
+    img.paste(Image.open(_io.BytesIO(_realistic_photo(600, 600, "第十屆傑出企業", 2))), (900, 900))
+    d.text((150, 1560), "圖：本公司榮獲多項獎項肯定，持續精進永續績效。", fill="black",
+           font=ImageFont.truetype(font_path(), 30))
+    buf = _io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    doc = pymupdf.open()
+    page = doc.new_page(width=A4[0], height=A4[1])
+    page.insert_image(page.rect, stream=buf.getvalue())
+    doc.save(path)
+
+
+def make_photo_digital(path: Path) -> None:
+    """數位排版的獎項頁：照片是獨立嵌入的圖片，文字層只有一行圖說（會被判為圖片頁而 OCR）。"""
+    doc = pymupdf.open()
+    page = _page(doc)
+    for i, (rect, t) in enumerate([((40, 80, 300, 400), "卓越永續獎 2023"), ((310, 80, 560, 400), "第十屆傑出企業"),
+                                   ((40, 420, 560, 780), "永續金獎")]):
+        page.insert_image(pymupdf.Rect(*rect), stream=_realistic_photo(800, 900, t, i + 5))
+    _box(page, (40, 790, 560, 830), "圖：本公司榮獲多項獎項", size=11)
+    doc.save(path)
+
+
+def make_photo_fixtures(out: Path) -> dict[str, Path]:
+    out.mkdir(parents=True, exist_ok=True)
+    files = {"photo_scan": out / "8888_2023_獎項掃描頁.pdf", "photo_digital": out / "7777_2023_獎項數位頁.pdf"}
+    make_photo_scan(files["photo_scan"])
+    make_photo_digital(files["photo_digital"])
+    return files

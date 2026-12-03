@@ -29,7 +29,8 @@ REPORT_COLUMNS = ["report_id", "doc_id", "filename", "stock_code", "company", "r
                   "n_chars_full", "n_chars_clean", "n_paragraphs_clean", "trad_fixes", "section_pages", "path"]
 QC_COLUMNS = ["report_id", "doc_id", "filename", "page", "method", "section_type", "needs_ocr_reasons",
               "n_chars_text_layer", "bad_ratio", "weird_ratio", "image_coverage", "ocr_mean_conf",
-              "ocr_suspicious_reasons", "claude_status", "similarity", "len_ratio", "trad_fixes", "flags",
+              "ocr_suspicious_reasons", "claude_status", "similarity", "len_ratio", "trad_fixes",
+              "photo_text_lines", "flags",
               "needs_review"]
 
 _REVIEW_FLAG_PREFIXES = ("suspicious_not_verified", "claude_", "review_", "ocr_pending")
@@ -175,6 +176,7 @@ class Exporter:
                     "claude_status": mt.get("claude_status", "") or "",
                     "similarity": mt.get("similarity", ""), "len_ratio": mt.get("len_ratio", ""),
                     "trad_fixes": mt.get("trad_fixes", 0),
+                    "photo_text_lines": mt.get("ocr_photo_text_lines", 0) or 0,
                     "flags": "|".join(p.flags), "needs_review": int(review)})
         n = len(pages)
         ocr_pages = counts.get("rapidocr", 0) + counts.get("claude", 0)

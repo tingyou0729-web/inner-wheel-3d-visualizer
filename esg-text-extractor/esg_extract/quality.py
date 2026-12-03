@@ -56,7 +56,8 @@ def assess_text_layer(pr: PageResult, cfg: dict[str, Any], ink: float | None) ->
 
 
 def ocr_metrics(pr: PageResult, scale_px_per_pt: float) -> dict[str, Any]:
-    lines = [ln for b in pr.blocks for ln in b.lines]
+    all_lines = [ln for b in pr.blocks for ln in b.lines]
+    lines = [ln for ln in all_lines if not ln.in_photo]      # 照片裡的文字不影響「是否可疑」的判斷
     confs = [ln.conf for ln in lines if ln.conf is not None]
     heights_px = [(ln.bbox[3] - ln.bbox[1]) * scale_px_per_pt for ln in lines if not ln.vertical]
     text = "".join(ln.text for ln in lines)
@@ -69,6 +70,7 @@ def ocr_metrics(pr: PageResult, scale_px_per_pt: float) -> dict[str, Any]:
         "ocr_median_line_px": round(median(heights_px), 1) if heights_px else None,
         "ocr_vertical_lines": sum(1 for ln in lines if ln.vertical),
         "ocr_simplified_ratio": round(simplified_ratio(text), 4),
+        "photo_text_lines": len(all_lines) - len(lines),
     }
 
 

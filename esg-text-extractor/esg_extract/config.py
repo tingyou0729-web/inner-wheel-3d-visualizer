@@ -51,7 +51,7 @@ DEFAULTS: dict[str, Any] = {
         "max_long_edge": 2576,
         "jpeg_quality": 85,
         "split_spreads": True,
-        "prompt_version": "transcribe_v1",
+        "prompt_version": "transcribe_v2",
         "est_output_tokens": 1800,        # 每頁輸出 tokens 預估（估算用）
         "est_prompt_tokens": 700,
         "pilot_models": ["claude-sonnet-5-5", "claude-haiku-5-5"],
@@ -74,6 +74,18 @@ DEFAULTS: dict[str, Any] = {
         "table_numeric_ratio": 0.35,
         "write_parquet": False,
         "workers": 1,
+    },
+    "photo_text": {
+        # 照片裡的文字（獎盃、獎牌、獎狀、招牌、產品包裝…）：
+        #   tag  = 標成 figure_text：不進 clean.txt，full.txt 與 pages.jsonl 保留（預設）
+        #   drop = 直接刪除，任何輸出都不保留
+        #   keep = 不偵測，當一般文字
+        "mode": "tag",
+        "max_lines": 4,              # 照片區內超過這麼多行或字，視為做成圖片的內文／資訊圖表，整區保留
+        "max_chars": 60,
+        "min_region_frac": 0.015,    # 照片區至少占頁面 1.5%
+        "background_frac": 0.85,     # 蓋滿 85% 以上的圖片視為底圖或掃描影像，改用紋理判斷
+        "texture": True,             # 掃描頁用影像紋理找照片區
     },
     "traditional": {
         # 輸入的 PDF 都是繁體時，把辨識或抽取結果中的簡體字形保守地改回繁體（見 traditional.py）

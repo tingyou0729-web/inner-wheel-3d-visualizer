@@ -21,6 +21,23 @@ from .quality import assess_ocr, assess_text_layer, ocr_metrics, text_stats
 from .store import Workspace
 from .traditional import applies_to, count_changes, fix_lines, to_traditional
 
+
+def apply_photo_text(page, pr: PageResult, cfg: dict[str, Any]) -> int:
+    """標記照片裡的文字，並重新分段：照片文字獨立成 figure_text 區塊。"""
+    from .layout import group_lines_into_blocks
+    from .models import Block
+    from .photo import mark_photo_lines
+
+    lines = [ln for b in pr.blocks for ln in b.lines]
+    n = mark_photo_lines(page, lines, cfg)
+    normal = [ln for ln in lines if not ln.in_photo]
+    photo = [ln for ln in lines if ln.in_photo]
+    blocks = group_lines_into_blocks(normal, pr.source)
+    # 狀態庫一律保留照片文字（標成 figure_text），drop 模式只在輸出時移除，之後改設定還能還原
+    blocks += [Block(lines=[ln], source=pr.source, type="figure_text") for ln in photo]
+    pr.blocks = blocks
+    return n
+
 STAGE_TL = "text_layer"
 STAGE_OCR = "rapidocr"
 STAGE_CLAUDE = "claude"
@@ -284,6 +301,7 @@ def ocr_document(path: str, page_nos: list[int], cfg: dict[str, Any]) -> dict[st
                 img, scale = render_page(page, dpi=cfg["ocr"]["dpi"])
                 pr = eng.ocr(img, scale, pno, page.rect.width, page.rect.height)
                 fixed = fix_lines([ln for b in pr.blocks for ln in b.lines], cfg, "rapidocr")
+                apply_photo_text(page, pr, cfg)
                 ink = ink_ratio(page)
                 m = ocr_metrics(pr, scale)          # 簡繁修正後才判斷是否可疑（只剩真的無法修正的簡體字才算）
                 susp, reasons = assess_ocr(m, cfg, ink)
@@ -344,21 +362,30 @@ def ocr_local(ws: Workspace, cfg: dict[str, Any], *, workers: int | None = None,
 
 def recheck_ocr(ws: Workspace, cfg: dict[str, Any], *, progress: Progress = _noop) -> dict[str, Any]:
     """不重新辨識，直接用目前設定重新整理已完成的本機 OCR 結果：
-    套用簡繁修正，並重新判斷哪些頁可疑（例如只因簡體字被列為可疑的頁，修正後就不必送 Claude）。"""
+    套用簡繁修正、標記照片裡的文字，並重新判斷哪些頁可疑。"""
     scale = cfg["ocr"]["dpi"] / 72.0
     docs = ws.docs("scanned")
-    summary = {"pages": 0, "chars_fixed": 0, "suspicious_before": 0, "suspicious_after": 0}
+    summary = {"pages": 0, "chars_fixed": 0, "photo_lines": 0, "suspicious_before": 0, "suspicious_after": 0}
+    from .pdf_text import open_pdf
+
     for i, d in enumerate(docs, 1):
         ocr = ws.get_pages(d["doc_id"], STAGE_OCR)
         if not ocr:
             progress(i, len(docs), d["filename"])
             continue
+        try:
+            pdf = open_pdf(d["path"])
+        except Exception as e:                     # 找不到原始 PDF 時只做簡繁修正
+            ws.log_error(d["doc_id"], d["path"], "ocr-recheck", f"{type(e).__name__}: {e}")
+            pdf = None
         versions = ws.page_versions(d["doc_id"], STAGE_OCR)
         updated: dict[str, list[tuple[int, dict]]] = {}
         for pno, data in ocr.items():
             pr = PageResult.from_dict(data)
             old = pr.metrics or {}
             fixed = fix_lines([ln for b in pr.blocks for ln in b.lines], cfg, "rapidocr")
+            if pdf is not None:
+                summary["photo_lines"] += apply_photo_text(pdf[pno - 1], pr, cfg)
             ink = old.get("ink_ratio")
             m = ocr_metrics(pr, scale)
             susp, reasons = assess_ocr(m, cfg, ink)
@@ -370,6 +397,8 @@ def recheck_ocr(ws: Workspace, cfg: dict[str, Any], *, progress: Progress = _noo
             summary["suspicious_before"] += int(bool(old.get("suspicious")))
             summary["suspicious_after"] += int(susp)
             updated.setdefault(versions.get(pno, "recheck"), []).append((pno, pr.to_dict()))
+        if pdf is not None:
+            pdf.close()
         for version, items in updated.items():
             ws.put_pages(d["doc_id"], STAGE_OCR, version, items)
         progress(i, len(docs), d["filename"])
@@ -434,6 +463,8 @@ def assemble_document(ws: Workspace, doc_row, cfg: dict[str, Any]) -> list[PageR
             trad_fixes += int(chosen.metrics.get("ocr_trad_fixes", 0) or 0)
         chosen.metrics["trad_fixes"] = trad_fixes
         chosen.blocks = [b for b in chosen.blocks if b.text]
+        if cfg["photo_text"].get("mode", "tag") == "drop":
+            chosen.blocks = [b for b in chosen.blocks if not (b.lines and all(ln.in_photo for ln in b.lines))]
         pages.append(chosen)
     mark_headers_footers([p for p in pages if p.source != "claude"], cfg)
     for p in pages:

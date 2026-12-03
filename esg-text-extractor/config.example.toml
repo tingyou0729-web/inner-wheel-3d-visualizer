@@ -41,6 +41,17 @@ clean_exclude_sections = ["toc", "gri_index", "sasb_index", "tcfd_index", "assur
 clean_exclude_block_types = ["header_footer", "page_number", "table", "figure_text"]
 write_parquet = false        # true：另外輸出 .parquet（pandas / R arrow 讀取較快）
 
+[photo_text]
+# 照片裡的文字（獎盃、獎牌、獎狀、招牌、產品包裝…）會混進 OCR 結果，這裡決定怎麼處理：
+#   "tag"  = 標成 figure_text：不進 clean.txt，full.txt 與 pages.jsonl 保留（預設，可追溯）
+#   "drop" = 輸出時完全刪除
+#   "keep" = 不偵測，當一般文字
+# 判斷方式：數位 PDF 用嵌入圖片的位置；掃描頁用影像紋理。照片區內文字超過 max_lines 行或 max_chars 字時，
+# 視為做成圖片的內文或資訊圖表，整區保留。每頁被標記的行數記在 qc_pages.csv 的 photo_text_lines。
+mode = "tag"
+max_lines = 4
+max_chars = 60
+
 [traditional]
 # 輸入的 PDF 都是繁體時，把結果中的簡體字形保守地改回繁體：
 # 只改「只會出現在簡體」的字（发→發、这→這），有歧義的字（干、台、后、里）只在確定是簡體詞時才改，

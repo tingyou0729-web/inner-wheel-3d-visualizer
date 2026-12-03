@@ -21,17 +21,21 @@ class Line:
     conf: float | None = None
     size: float | None = None      # 字級（文字層）或行高（OCR）
     vertical: bool = False
+    in_photo: bool = False         # 照片裡的文字（獎盃、招牌…），見 photo.py
 
     def to_dict(self) -> dict[str, Any]:
-        return {"text": self.text, "bbox": [round(v, 2) for v in self.bbox],
-                "conf": None if self.conf is None else round(self.conf, 4),
-                "size": None if self.size is None else round(self.size, 2),
-                "vertical": self.vertical}
+        d = {"text": self.text, "bbox": [round(v, 2) for v in self.bbox],
+             "conf": None if self.conf is None else round(self.conf, 4),
+             "size": None if self.size is None else round(self.size, 2),
+             "vertical": self.vertical}
+        if self.in_photo:
+            d["in_photo"] = True
+        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "Line":
         return cls(text=d["text"], bbox=tuple(d["bbox"]), conf=d.get("conf"),
-                   size=d.get("size"), vertical=d.get("vertical", False))
+                   size=d.get("size"), vertical=d.get("vertical", False), in_photo=d.get("in_photo", False))
 
 
 @dataclass

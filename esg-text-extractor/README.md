@@ -45,7 +45,7 @@ python -m esg_extract build                       REM 組裝語料
 python -m esg_extract segment                     REM CKIP 斷詞
 ```
 
-**已經跑過本機 OCR、結果有簡體字？** 不用重新辨識，執行 `python -m esg_extract ocr-local --recheck` 套用簡繁修正並重新判斷可疑頁，再執行 `build` 即可。
+**已經跑過本機 OCR，結果有簡體字或混進照片裡的文字？** 不用重新辨識，執行 `python -m esg_extract ocr-local --recheck` 套用簡繁修正、標記照片文字並重新判斷可疑頁，再執行 `build` 即可。
 
 所有進度都存在 `esg_work\state.sqlite`。**任何步驟中斷後重跑都會接續**，已完成的檔案和頁面不會重做。
 
@@ -135,6 +135,7 @@ body = df[df.in_clean == 1]
 | 掃描檔、圖片頁、文字被轉成外框 | 偵測圖片覆蓋率與墨跡後做 OCR |
 | 掃描檔自帶品質差的隱形 OCR 層 | 重新 OCR |
 | OCR 在中文字間插入空白、`C02e`、`二○二三` | 修正 |
+| OCR 把照片裡的文字也讀進來（獎盃、獎牌、獎狀、招牌、產品包裝） | 偵測照片區：數位 PDF 用嵌入圖片的位置，掃描頁用影像紋理。照片裡的文字標成 `figure_text`，預設不進 `clean.txt`（`full.txt` 保留）；照片區內文字很多時視為做成圖片的內文，整區保留。可在 `config.toml` 的 `[photo_text]` 改成 `drop`（完全刪除）或 `keep`。每頁標記行數記在 `qc_pages.csv` 的 `photo_text_lines` |
 | 本機 OCR 把繁體字辨識成簡體字形（发展、这里） | 保守的簡轉繁：只改「只會出現在簡體」的字；有歧義的字（干、台、后、里）只在確定是簡體詞時才改，所以「干擾」「台灣」「防制法」不會被改錯。每頁修正字數記在 `qc_pages.csv` 的 `trad_fixes` |
 | 全形英數（`２０２３`、`ＣＯ２`） | 轉為半形；中文標點維持全形 |
 | 斷行 | 中文接起來不加空白，英文補空白並處理連字號斷字，條列項目保留換行 |

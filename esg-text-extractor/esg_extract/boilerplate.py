@@ -116,7 +116,7 @@ def assign_block_types(pr: PageResult, cfg: dict[str, Any]) -> None:
     med_size = median(sizes) if sizes else None
     th = cfg["build"]["table_numeric_ratio"]
     for blk in pr.blocks:
-        if blk.type in ("header_footer", "page_number") or blk.source == "claude":
+        if blk.type in ("header_footer", "page_number", "figure_text") or blk.source == "claude":
             continue
         text = blk.text or blk.raw_text()
         n = visible_len(text)

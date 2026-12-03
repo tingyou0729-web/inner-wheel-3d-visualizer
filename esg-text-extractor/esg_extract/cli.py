@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--workers", type=int, default=None)
     p.add_argument("--limit", type=int, default=None, help="最多處理幾頁（測試用）")
     p.add_argument("--recheck", action="store_true",
-                   help="不重新辨識，只對已完成的 OCR 結果套用簡繁修正並重新判斷可疑頁")
+                   help="不重新辨識，只對已完成的 OCR 結果套用簡繁修正、標記照片文字並重新判斷可疑頁")
 
     sub.add_parser("summary", help="顯示目前進度與用量估算")
 
@@ -150,7 +150,7 @@ def _dispatch(args, ws: Workspace, cfg: dict) -> None:
     elif args.cmd == "ocr-local":
         if args.recheck:
             r = pipeline.recheck_ocr(ws, cfg, progress=_Bar("重新檢查"))
-            print(f"\n重新檢查 {r['pages']} 頁：修正簡體字 {r['chars_fixed']} 個；"
+            print(f"\n重新檢查 {r['pages']} 頁：修正簡體字 {r['chars_fixed']} 個；照片裡的文字 {r['photo_lines']} 行；"
                   f"可疑頁 {r['suspicious_before']} → {r['suspicious_after']}")
             print("請再執行 build 讓輸出檔套用修正。")
         else:
