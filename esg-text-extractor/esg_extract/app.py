@@ -68,6 +68,25 @@ REASONS = {"no_text_layer": "沒有文字層", "garbled_bad_chars": "亂碼字�
 
 # ---------------------------------------------------------------- 側欄
 st.sidebar.title("📄 永續報告書文字擷取")
+
+
+def _disk_version() -> str | None:
+    """讀取磁碟上的版本號，用來偵測「檔案已更新但伺服器還在跑舊程式」。"""
+    import re
+    import esg_extract
+    try:
+        m = re.search(r'__version__ = "([^"]+)"', Path(esg_extract.__file__).read_text("utf-8"))
+        return m.group(1) if m else None
+    except OSError:
+        return None
+
+
+_running = __import__("esg_extract").__version__
+_on_disk = _disk_version()
+st.sidebar.caption(f"版本 {_running}")
+if _on_disk and _on_disk != _running:
+    st.warning(f"程式檔案已更新為 {_on_disk}，但目前執行中的還是 {_running}。"
+               "請關閉 run_gui.bat 的黑色視窗後重新開啟，新版才會生效。")
 work = st.sidebar.text_input("工作資料夾", value=ARGS.work,
                              help="所有進度（state.sqlite）與輸出都放在這裡。換資料夾等於開新專案。")
 cfg_path = st.sidebar.text_input("設定檔（可留空）", value=ARGS.config or "")

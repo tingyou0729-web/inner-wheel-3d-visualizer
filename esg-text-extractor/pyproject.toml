@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "esg-text-extractor"
-version = "0.2.3"
+version = "0.2.4"
 description = "台灣永續報告書文字擷取工具：PDF 文字層 + 本機 OCR + Claude（訂閱）處理難頁 + CKIP 斷詞，輸出文字探勘語料"
 readme = "README.md"
 requires-python = ">=3.10"
