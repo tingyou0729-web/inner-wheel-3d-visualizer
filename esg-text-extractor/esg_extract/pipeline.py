@@ -178,7 +178,10 @@ def scan(pdf_dir: str | Path, ws: Workspace, cfg: dict[str, Any], *, workers: in
     done = 0
     progress(0, len(todo), f"共 {len(pdfs)} 份 PDF，{skipped} 份已掃描過")
     for job, res in _run_pool(scan_document, [(str(p), cfg) for p in todo], workers):
-        _store_scan(ws, res, cfg)
+        try:
+            _store_scan(ws, res, cfg)
+        except Exception as e:                      # 存檔失敗也只記錄這一份，繼續下一份
+            ws.log_error(None, job[0], "scan-store", f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}")
         done += 1
         progress(done, len(todo), Path(job[0]).name)
     write_metadata_draft(ws)
@@ -352,7 +355,10 @@ def ocr_local(ws: Workspace, cfg: dict[str, Any], *, workers: int | None = None,
         if res.get("error"):
             ws.log_error(doc_id, job[0], "ocr-local", res["error"])
         else:
-            ws.put_pages(doc_id, STAGE_OCR, res["version"], res["pages"])
+            try:
+                ws.put_pages(doc_id, STAGE_OCR, res["version"], res["pages"])
+            except Exception as e:
+                ws.log_error(doc_id, job[0], "ocr-store", f"{type(e).__name__}: {e}")
             for pno, msg in res.get("errors", []):
                 ws.log_error(doc_id, job[0], "ocr-local", msg, pno)
         done += len(job[1])

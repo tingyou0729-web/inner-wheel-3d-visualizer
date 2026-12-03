@@ -148,7 +148,8 @@ def auth_status(cfg: dict[str, Any]) -> dict[str, Any]:
         return {"loggedIn": False, "error": "找不到 Claude Code 執行檔（請安裝 claude-agent-sdk）"}
     env = {k: v for k, v in os.environ.items() if k not in API_KEY_VARS}
     try:
-        out = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, timeout=60, env=env)
+        out = subprocess.run([exe, "auth", "status"], capture_output=True, timeout=60, env=env,
+                             encoding="utf-8", errors="replace")
         data = json.loads(out.stdout or "{}")
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as e:
         return {"loggedIn": False, "error": f"{type(e).__name__}: {e}"}
@@ -624,7 +625,7 @@ def run_pilot(ws: Workspace, cfg: dict[str, Any], *, n: int = 30, models: list[s
         progress(i, len(sample), f"{d['filename']} p.{pno}")
         if stopped:
             break
-    with open(out_dir / "summary.csv", "w", encoding="utf-8-sig", newline="") as f:
+    with open(out_dir / "summary.csv", "w", encoding="utf-8-sig", errors="replace", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["doc_id"])
         w.writeheader()
         w.writerows(rows)
@@ -641,6 +642,6 @@ section{{background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px;ma
 <p>請逐頁對照左側原圖，判斷哪個模型的轉錄最忠實。相似度低不一定代表錯誤（也可能是 RapidOCR 漏字）。
 tokens 越少，同樣的訂閱用量可以處理越多頁。</p>{note}
 <ul>{head}</ul>{''.join(sections)}</body></html>"""
-    (out_dir / "report.html").write_text(doc_html, encoding="utf-8")
+    (out_dir / "report.html").write_text(doc_html, encoding="utf-8", errors="replace")
     return {"pages": len(sections), "tokens": tokens, "stopped": stopped,
             "report": str(out_dir / "report.html"), "summary_csv": str(out_dir / "summary.csv")}

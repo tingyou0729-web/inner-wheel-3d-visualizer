@@ -225,3 +225,23 @@ def make_photo_fixtures(out: Path) -> dict[str, Path]:
     make_photo_scan(files["photo_scan"])
     make_photo_digital(files["photo_digital"])
     return files
+
+
+# ---------------------------------------------------------------- 字型對照表壞掉的 PDF（會抽出落單的代理字元）
+
+def make_surrogate_pdf(path: Path) -> None:
+    """把「本」字的 ToUnicode 對照改成落單的代理字元 U+D835，重現 UnicodeEncodeError: surrogates not allowed。"""
+    src = pymupdf.open()
+    p = _page(src)
+    _box(p, (50, 50, 545, 300), "本公司致力於永續發展與溫室氣體減量。" * 6, size=12)
+    doc = pymupdf.open("pdf", src.tobytes())
+    gid = next(g for span in doc[0].get_texttrace() for (uc, g, *_r) in span["chars"] if chr(uc) == "本")
+    for xref in range(1, doc.xref_length()):
+        try:
+            st = doc.xref_stream(xref)
+        except Exception:
+            continue
+        if st and b"begincmap" in st:
+            s = st.decode("latin-1").replace("endcmap", f"1 beginbfchar\n<{gid:04X}> <D835>\nendbfchar\nendcmap")
+            doc.update_stream(xref, s.encode("latin-1"))
+    doc.save(path)

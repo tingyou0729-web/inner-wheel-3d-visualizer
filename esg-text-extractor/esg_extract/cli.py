@@ -111,8 +111,17 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("gui", help="開啟瀏覽器介面")
     p.add_argument("--port", type=int, default=8501)
 
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     args = ap.parse_args(argv)
-    cfg = load_config(args.config)
+    try:
+        cfg = load_config(args.config)
+    except (FileNotFoundError, ValueError) as e:
+        print(f"錯誤：{e}")
+        raise SystemExit(1)
 
     if args.cmd == "gui":
         import subprocess

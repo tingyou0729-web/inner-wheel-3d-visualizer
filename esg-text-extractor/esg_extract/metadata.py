@@ -121,9 +121,15 @@ def read_metadata_csv(path: Path) -> dict[str, dict[str, str]]:
     """以 doc_id 為鍵（沒有 doc_id 時用 filename）。"""
     if not path.exists():
         return {}
+    import io
+
+    from .textsafe import read_text_any
+
     out: dict[str, dict[str, str]] = {}
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        for row in csv.DictReader(f):
+    text = read_text_any(path)                     # Excel 另存 CSV 可能是 Big5 或 UTF-16（Tab 分隔）
+    delimiter = "\t" if text.split("\n", 1)[0].count("\t") > text.split("\n", 1)[0].count(",") else ","
+    with io.StringIO(text, newline="") as f:
+        for row in csv.DictReader(f, delimiter=delimiter):
             row = {k: (v or "").strip() for k, v in row.items() if k}
             key = row.get("doc_id") or row.get("filename")
             if key:
@@ -133,7 +139,7 @@ def read_metadata_csv(path: Path) -> dict[str, dict[str, str]]:
 
 def write_metadata_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+    with open(path, "w", encoding="utf-8-sig", errors="replace", newline="") as f:
         w = csv.DictWriter(f, fieldnames=METADATA_COLUMNS, extrasaction="ignore")
         w.writeheader()
         for r in rows:

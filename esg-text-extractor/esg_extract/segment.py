@@ -25,7 +25,8 @@ def _noop(done: int, total: int, msg: str) -> None:  # pragma: no cover
 def load_terms(ws_root: Path | None = None) -> set[str]:
     custom = ws_root / "esg_terms.txt" if ws_root else None
     if custom and custom.exists():
-        text = custom.read_text("utf-8")
+        from .textsafe import read_text_any
+        text = read_text_any(custom)
     else:
         text = resources.files("esg_extract.data").joinpath("esg_terms.txt").read_text("utf-8")
     return {ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("#")}
@@ -103,13 +104,13 @@ def segment_corpus(ws: Workspace, cfg: dict[str, Any], *, segmenter: Any = None,
     total = len(by_report)
     progress(0, total, f"斷詞：{total} 份報告")
     n_tokens = 0
-    with open(out / "corpus_tokens.jsonl", "w", encoding="utf-8") as fj:
+    with open(out / "corpus_tokens.jsonl", "w", encoding="utf-8", errors="replace") as fj:
         for i, (rid, rows) in enumerate(sorted(by_report.items()), 1):
             texts = [r["text"] for r in rows]
             toks, pos = seg(texts)
             rdir = out / "reports" / rid
             rdir.mkdir(parents=True, exist_ok=True)
-            with open(rdir / "segmented.txt", "w", encoding="utf-8") as fs:
+            with open(rdir / "segmented.txt", "w", encoding="utf-8", errors="replace") as fs:
                 for k, (r, t) in enumerate(zip(rows, toks)):
                     merged = merge_terms([x for x in t if x.strip()], terms)
                     n_tokens += len(merged)
@@ -122,5 +123,5 @@ def segment_corpus(ws: Workspace, cfg: dict[str, Any], *, segmenter: Any = None,
             progress(i, total, rid)
     info = {"reports": total, "tokens": n_tokens, "model": getattr(seg, "model", "custom"),
             "device": getattr(seg, "device", None), "terms": len(terms)}
-    (out / "segment_manifest.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "segment_manifest.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8", errors="replace")
     return info

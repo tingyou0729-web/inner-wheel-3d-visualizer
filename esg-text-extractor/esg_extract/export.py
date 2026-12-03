@@ -71,9 +71,9 @@ class Exporter:
         self.used_ids: set[str] = set()
         self.started = time.time()
         self.n_docs = 0
-        self._para_f = open(self.out / "corpus_paragraphs.csv", "w", encoding="utf-8-sig", newline="")
-        self._rep_f = open(self.out / "corpus_reports.csv", "w", encoding="utf-8-sig", newline="")
-        self._qc_f = open(self.out / "qc_pages.csv", "w", encoding="utf-8-sig", newline="")
+        self._para_f = open(self.out / "corpus_paragraphs.csv", "w", encoding="utf-8-sig", errors="replace", newline="")
+        self._rep_f = open(self.out / "corpus_reports.csv", "w", encoding="utf-8-sig", errors="replace", newline="")
+        self._qc_f = open(self.out / "qc_pages.csv", "w", encoding="utf-8-sig", errors="replace", newline="")
         self.para = csv.DictWriter(self._para_f, PARAGRAPH_COLUMNS)
         self.rep = csv.DictWriter(self._rep_f, REPORT_COLUMNS)
         self.qc = csv.DictWriter(self._qc_f, QC_COLUMNS)
@@ -125,9 +125,9 @@ class Exporter:
         n_pending = n_review = n_full = n_clean = n_par_clean = 0
         sections: dict[str, int] = {}
         spread_ratio = self.cfg["scan"]["spread_aspect_ratio"]
-        with open(rdir / "pages.jsonl", "w", encoding="utf-8") as fj, \
-                open(rdir / "full.txt", "w", encoding="utf-8") as ff, \
-                open(rdir / "clean.txt", "w", encoding="utf-8") as fc:
+        with open(rdir / "pages.jsonl", "w", encoding="utf-8", errors="replace") as fj, \
+                open(rdir / "full.txt", "w", encoding="utf-8", errors="replace") as ff, \
+                open(rdir / "clean.txt", "w", encoding="utf-8", errors="replace") as fc:
             for p in pages:
                 sec = p.metrics.get("section_type", "body")
                 sections[sec] = sections.get(sec, 0) + 1
@@ -198,13 +198,13 @@ class Exporter:
     def finish(self, tool_version: str) -> dict[str, Any]:
         for f in (self._para_f, self._rep_f, self._qc_f):
             f.close()
-        with open(self.out / "errors.csv", "w", encoding="utf-8-sig", newline="") as f:
+        with open(self.out / "errors.csv", "w", encoding="utf-8-sig", errors="replace", newline="") as f:
             w = csv.writer(f)
             w.writerow(["time", "doc_id", "path", "stage", "page", "message"])
             for e in self.ws.errors():
                 w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["ts"])), e["doc_id"],
                             e["path"], e["stage"], e["page_no"], e["message"]])
-        with open(self.out / "claude_usage.csv", "w", encoding="utf-8-sig", newline="") as f:
+        with open(self.out / "claude_usage.csv", "w", encoding="utf-8-sig", errors="replace", newline="") as f:
             w = csv.writer(f)
             w.writerow(["time", "source", "ref", "model", "input_tokens", "output_tokens",
                         "api_equivalent_usd_not_billed"])
@@ -220,7 +220,7 @@ class Exporter:
             "packages": package_versions(), "claude_code_cli": _claude_cli_version(), "n_reports": self.n_docs,
             "config": self.cfg,
         }
-        with open(self.out / "manifest.json", "w", encoding="utf-8") as f:
+        with open(self.out / "manifest.json", "w", encoding="utf-8", errors="replace") as f:
             json.dump(manifest, f, ensure_ascii=False, indent=2)
         return {"reports": self.n_docs, "output": str(self.out)}
 

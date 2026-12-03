@@ -6,6 +6,8 @@ import json
 import sqlite3
 import time
 import zlib
+
+from .textsafe import safe_obj, safe_text
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -75,7 +77,7 @@ class Workspace:
         return self.conn().execute("SELECT * FROM docs WHERE doc_id=?", (doc_id,)).fetchone()
 
     def upsert_doc(self, doc_id: str, **fields: Any) -> None:
-        fields = {k: (json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
+        fields = {k: (json.dumps(safe_obj(v), ensure_ascii=False) if isinstance(v, (dict, list)) else safe_obj(v))
                   for k, v in fields.items()}
         fields["updated_at"] = time.time()
         with self.connect() as c:
@@ -138,7 +140,7 @@ class Workspace:
     def set_kv(self, key: str, value: Any) -> None:
         with self.connect() as c:
             c.execute("INSERT OR REPLACE INTO kv(key, value, updated_at) VALUES(?,?,?)",
-                      (key, json.dumps(value, ensure_ascii=False), time.time()))
+                      (key, json.dumps(safe_obj(value), ensure_ascii=False), time.time()))
 
     def get_kv(self, key: str, default: Any = None) -> Any:
         r = self.conn().execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
@@ -149,7 +151,7 @@ class Workspace:
                   page_no: int | None = None) -> None:
         with self.connect() as c:
             c.execute("INSERT INTO errors(ts, doc_id, path, stage, page_no, message) VALUES(?,?,?,?,?,?)",
-                      (time.time(), doc_id, path, stage, page_no, message[:2000]))
+                      (time.time(), doc_id, safe_text(path or ""), stage, page_no, safe_text(str(message))[:2000]))
 
     def errors(self) -> list[sqlite3.Row]:
         return self.conn().execute("SELECT * FROM errors ORDER BY ts").fetchall()
@@ -171,7 +173,7 @@ def page_meta(stage: str, d: dict) -> dict:
 
 def _pack(d: dict) -> bytes:
     """頁面資料以 zlib 壓縮存放（中文 JSON 約可縮小 4–6 倍）。"""
-    return zlib.compress(json.dumps(d, ensure_ascii=False).encode("utf-8"), 6)
+    return zlib.compress(json.dumps(safe_obj(d), ensure_ascii=False).encode("utf-8"), 6)
 
 
 def _unpack(data: bytes | str) -> dict:

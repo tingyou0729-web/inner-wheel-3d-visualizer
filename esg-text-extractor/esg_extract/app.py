@@ -73,7 +73,7 @@ work = st.sidebar.text_input("工作資料夾", value=ARGS.work,
 cfg_path = st.sidebar.text_input("設定檔（可留空）", value=ARGS.config or "")
 try:
     cfg = load_config(cfg_path or None)
-except FileNotFoundError as e:
+except (FileNotFoundError, ValueError) as e:
     st.sidebar.error(str(e))
     st.stop()
 ws = get_ws(work)
@@ -123,7 +123,7 @@ with tab1:
         edited = st.data_editor(df, hide_index=True, width="stretch", num_rows="fixed",
                                 disabled=["doc_id", "filename", "guess_source", "guess_note"], key="meta_editor")
         if st.button("儲存為 metadata.csv"):
-            edited.to_csv(ws.root / "metadata.csv", index=False, encoding="utf-8-sig")
+            edited.to_csv(ws.root / "metadata.csv", index=False, encoding="utf-8-sig", errors="replace")
             st.success(f"已儲存：{ws.root / 'metadata.csv'}")
         errs = ws.errors()
         if errs:

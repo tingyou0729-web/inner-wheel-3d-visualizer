@@ -11,6 +11,7 @@ import numpy as np
 import pymupdf
 
 from .models import Block, Line, PageResult, bbox_iou
+from .textsafe import safe_obj, safe_text
 
 TEXT_FLAGS = (pymupdf.TEXT_PRESERVE_LIGATURES | pymupdf.TEXT_PRESERVE_WHITESPACE
               | pymupdf.TEXT_MEDIABOX_CLIP)
@@ -67,7 +68,7 @@ def _dedupe_chars(blocks_raw: list[dict], iou_th: float) -> tuple[list[dict], in
 
 def _line_from_raw(line: dict) -> Line | None:
     chars = [ch for span in line.get("spans", []) for ch in span.get("chars", [])]
-    text = "".join(ch["c"] for ch in chars).strip()
+    text = safe_text("".join(ch["c"] for ch in chars)).strip()   # 字型對照錯誤可能產生代理字元
     if not text:
         return None
     boxes = [ch["bbox"] for ch in chars if not ch["c"].isspace()] or [line["bbox"]]
@@ -179,6 +180,6 @@ def page_png(page: pymupdf.Page, dpi: int = 110) -> bytes:
 
 def doc_info(doc: pymupdf.Document) -> dict[str, Any]:
     meta = doc.metadata or {}
-    return {"n_pages": doc.page_count, "title": meta.get("title", ""), "author": meta.get("author", ""),
-            "creator": meta.get("creator", ""), "producer": meta.get("producer", ""),
-            "creation_date": meta.get("creationDate", "")}
+    return safe_obj({"n_pages": doc.page_count, "title": meta.get("title", ""), "author": meta.get("author", ""),
+                     "creator": meta.get("creator", ""), "producer": meta.get("producer", ""),
+                     "creation_date": meta.get("creationDate", "")})

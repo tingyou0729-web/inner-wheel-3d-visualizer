@@ -1,5 +1,7 @@
 @echo off
 chcp 65001 >nul
+set PYTHONUTF8=1
+set PYTHONIOENCODING=utf-8
 cd /d "%~dp0"
 echo === 永續報告書文字擷取工具：安裝 ===
 where py >nul 2>nul

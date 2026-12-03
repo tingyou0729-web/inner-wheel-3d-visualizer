@@ -125,8 +125,12 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
     cfg = copy.deepcopy(DEFAULTS)
     candidate = Path(path) if path else Path("config.toml")
     if candidate.exists():
-        with open(candidate, "rb") as f:
-            cfg = _deep_merge(cfg, tomllib.load(f))
+        from .textsafe import read_text_any
+        text = read_text_any(candidate)            # 記事本可能存成 UTF-8 BOM 或 Big5
+        try:
+            cfg = _deep_merge(cfg, tomllib.loads(text))
+        except tomllib.TOMLDecodeError as e:
+            raise ValueError(f"設定檔格式錯誤（{candidate}）：{e}") from e
     elif path:
         raise FileNotFoundError(f"找不到設定檔：{path}")
     return cfg
